@@ -93,8 +93,8 @@ class LineChessTests(unittest.TestCase):
         self.assertIsNone(room.add_line("p2", Point(3, 2), Point(1, 2))[0])
         self.assertEqual(self.snapshot(room), final)
 
-    def branched_table(self, limit):
-        room = self.table("limited", limit=limit)
+    def branched_table(self, limit=10, mode="limited"):
+        room = self.table(mode, limit=limit)
         self.draw(room, "p1", (0, 0), (3, 0))
         self.draw(room, "p2", (6, 1), (5, 1))
         self.draw(room, "p1", (3, 0), (3, 3))
@@ -103,32 +103,42 @@ class LineChessTests(unittest.TestCase):
         self.draw(room, "p2", (2, 1), (2, 2))
         self.draw(room, "p1", (0, 3), (0, 0))
         self.draw(room, "p2", (2, 2), (1, 2))
-        self.draw(room, "p1", (0, 0), (-1, -1))  # 甲形成三叉，不能把三条分支全算进一条路。
+        self.draw(room, "p1", (0, 0), (-1, -1))  # 甲形成三叉，三条支线到交会点为止。
         self.assertEqual(self.snapshot(room)["room_state"], "STARTED")
         self.draw(room, "p2", (1, 2), (3, 1))
         return room
 
-    def test_limited_compares_longest_trail_not_total_surviving_strokes(self):
+    def test_limited_scores_the_longest_branch_instead_of_joining_arms(self):
         final = self.snapshot(self.branched_table(limit=5))
         totals = Counter(line["owner_id"] for line in final["lines"])
         self.assertEqual(totals, {"p1": 4, "p2": 4})
-        self.assertEqual(final["scores"], {"p1": 3, "p2": 2})
-        self.assertEqual(final["winner_ids"], ["p1"])
+        self.assertEqual(final["scores"], {"p1": 2, "p2": 2})
+        self.assertCountEqual(final["winner_ids"], ["p1", "p2"])
         self.assertEqual(final["finish_reason"], "limited")
         self.assertEqual(final["move_count"], 10)
         self.assertEqual(final["room_state"], "FINISHED")
 
-    def test_loop_on_a_branch_can_return_to_the_same_endpoint(self):
-        room = self.branched_table(limit=8)
+    def test_a_fork_with_a_loop_cannot_win_by_combining_arms(self):
+        room = self.branched_table(mode="five")
         self.draw(room, "p1", (-1, -1), (-2, 0))
         self.draw(room, "p2", (3, 1), (3, 2))
         self.draw(room, "p1", (-2, 0), (-2, -2))
         self.draw(room, "p2", (3, 2), (4, 2))
         self.draw(room, "p1", (-2, -2), (-1, -1))
         board = self.snapshot(room)
-        # 甲可以走完整个三角并接上两条分支，一条线不能计两次。
+        # 三角形可以绕一圈，不能从分岔点再接上别的支线。
         self.assertEqual(sum(line["owner_id"] == "p1" for line in board["lines"]), 7)
-        self.assertEqual(board["scores"]["p1"], 6)
+        self.assertEqual(board["scores"]["p1"], 3)
+        self.assertEqual(board["room_state"], "STARTED")
+        self.assertEqual(board["winner_ids"], [])
+
+    def test_capturing_a_branch_restores_the_connection_through_the_point(self):
+        room = self.branched_table()
+        self.draw(room, "p1", (-1, -1), (-2, -2))
+        self.assertEqual(self.snapshot(room)["scores"]["p1"], 2)
+
+        self.draw(room, "p2", (3, 1), (-1, -3))
+        self.assertEqual(self.snapshot(room)["scores"]["p1"], 4)
 
     def test_limited_finishes_after_every_seat_plays_and_can_end_tied(self):
         room = self.table("limited", limit=6)
