@@ -17,17 +17,15 @@ class LineChessTests(unittest.TestCase):
                 player.stroke_limit = 100
         return room
 
-    def draw(self, room, player_id, start, end, *, settle=True):
+    def draw(self, room, player_id, start, end):
         line, message = room.add_line(player_id, Point(*start), Point(*end))
         self.assertIsNotNone(line, message)
-        while settle and room.settling_cuts:
-            room.settle_next_cut()
         return line["id"]
 
     def snapshot(self, room):
         return room.get_state("p1")["payload"]
 
-    def test_deferred_cut_reaches_owner_when_the_turn_changes(self):
+    def test_initial_cut_removes_one_and_follows_up_on_the_cutters_next_turn(self):
         room = self.table(long_strokes=True)
         left = self.draw(room, "p1", (0, 0), (0, 4))
         self.draw(room, "p2", (9, 1), (8, 1))
@@ -36,25 +34,25 @@ class LineChessTests(unittest.TestCase):
         right = self.draw(room, "p1", (4, 4), (4, 0))
         self.assertEqual(self.snapshot(room)["scores"]["p1"], 3)
 
-        new = self.draw(room, "p2", (7, 1), (-1, 1), settle=False)
+        new = self.draw(room, "p2", (7, 1), (-1, 1))
         first = self.snapshot(room)
         self.assertNotIn(right, room.lines)
         self.assertTrue(next(line for line in first["lines"] if line["id"] == left)["pending_cut"])
         self.assertEqual(first["scores"]["p1"], 2)
-        self.assertTrue(first["settling_cuts"])
-        self.assertIsNone(room.add_line("p1", Point(4, 0), Point(4, 1))[0])
-        room.settle_next_cut()
+        self.assertEqual(first["turn"], "p1")
+        self.assertEqual(first["turn_cuts"], [])
+        self.draw(room, "p1", (4, 0), (5, 0))
         board = self.snapshot(room)
-        self.assertFalse(board["settling_cuts"])
+        self.assertEqual(board["turn"], "p2")
         by_id = {line["id"]: line for line in board["lines"]}
-        self.assertEqual(len(by_id), 4)
+        self.assertEqual(len(by_id), 5)
         self.assertNotIn(left, by_id)
         self.assertNotIn(right, by_id)
         self.assertIn(top, by_id)
         self.assertEqual(by_id[new]["start"], {"x": 7, "y": 1})
         self.assertEqual(by_id[new]["end"], {"x": -1, "y": 1})
         self.assertEqual(board["scores"], {"p1": 1, "p2": 3})
-        self.assertEqual(board["last_move"]["captured_count"], 1)
+        self.assertEqual(first["last_move"]["captured_count"], 1)
         self.assertEqual(board["turn_cuts"], [{"owner_id": "p1", "cutter_id": "p2"}])
 
     def test_self_crossing_preserves_both_strokes_while_eating_the_opponent(self):
@@ -269,18 +267,30 @@ class LineChessTests(unittest.TestCase):
         self.assertEqual(board["players"]["p3"]["stroke_limit"], 3)
         return room, cutter, later
 
-    def test_pending_line_is_cut_only_on_its_owners_turn(self):
+    def test_pending_line_is_cut_only_on_the_cutters_turn(self):
         room, _, later = self.before_rescue()
-        self.draw(room, "p2", (0, 1), (0, 2), settle=False)
+        self.draw(room, "p2", (0, 1), (0, 2))
         self.assertIn(later, room.lines)
-        self.assertTrue(room.settling_cuts)
-        room.settle_next_cut()
+        self.assertEqual(self.snapshot(room)["turn"], "p3")
+        self.assertEqual(self.snapshot(room)["scores"]["p3"], 1)
+        self.draw(room, "p3", (1, 1), (1, 2))
         board = self.snapshot(room)
         self.assertNotIn(later, room.lines)
-        self.assertEqual(board["turn"], "p3")
+        self.assertEqual(board["turn"], "p1")
         self.assertEqual(board["turn_cuts"], [{"owner_id": "p3", "cutter_id": "p1"}])
-        self.assertEqual(board["scores"]["p3"], 0)
+        self.assertEqual(board["scores"]["p3"], 1)
         self.assertEqual(board["players"]["p3"]["stroke_limit"], 4)
+
+    def test_target_owner_can_save_its_line_on_the_intervening_turn(self):
+        room, cutter, later = self.before_rescue()
+        self.draw(room, "p2", (0, 1), (0, 2))
+        self.draw(room, "p3", (1, 1), (0, -1))
+        final = self.snapshot(room)
+        self.assertEqual(final["turn"], "p1")
+        self.assertNotIn(cutter, room.lines)
+        self.assertIn(later, room.lines)
+        self.assertFalse(next(line for line in final["lines"] if line["id"] == later)["pending_cut"])
+        self.assertEqual(final["turn_cuts"], [])
 
     def test_cutting_the_source_saves_later_lines(self):
         room, cutter, later = self.before_rescue()
@@ -307,7 +317,7 @@ class LineChessTests(unittest.TestCase):
         self.assertEqual(board["move_count"], 2)
         self.assertEqual(board["skipped_ids"], ["p2"])
 
-    def test_three_hits_remain_ordered_across_two_owner_turns(self):
+    def test_three_hits_wait_for_two_returns_to_the_cutter(self):
         room = self.table("limited", long_strokes=True)
         left = self.draw(room, "p1", (0, -2), (0, 2))
         self.draw(room, "p2", (8, 0), (7, 0))
@@ -322,9 +332,12 @@ class LineChessTests(unittest.TestCase):
 
         board = self.snapshot(room)
         self.assertNotIn(right, room.lines)  # 按切线方向先碰到右边。
-        self.assertNotIn(middle, room.lines)  # 接着轮到甲，队首先消失。
+        self.assertIn(middle, room.lines)  # 受切的一方先走完这一手。
         self.assertTrue(next(line for line in board["lines"] if line["id"] == left)["pending_cut"])
         self.draw(room, "p1", (4, 2), (4, 3))
+        self.assertNotIn(middle, room.lines)  # 回到乙才切中间一段。
         self.assertIn(left, room.lines)
         self.draw(room, "p2", (-1, 1), (-1, 2))
+        self.assertIn(left, room.lines)
+        self.draw(room, "p1", (4, 3), (5, 3))
         self.assertNotIn(left, room.lines)

@@ -39,7 +39,7 @@ class Table:
     kicked: set[str] = field(default_factory=set)
     created: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    turn_task: asyncio.Task | None = None
+    bot_task: asyncio.Task | None = None
 
     @property
     def host_id(self):
@@ -94,31 +94,27 @@ class Table:
         return None
 
     def bot_on_turn(self):
+        if not self.members or self.disconnected:
+            return None
         player_id = self.room.get_current_turn_player_id()
         player = self.room.players.get(player_id)
         return player if player and player.is_bot else None
 
-    def automatic_turn_needed(self):
-        return bool(self.members and not self.disconnected and (self.room.settling_cuts or self.bot_on_turn()))
-
-    async def play_automatic_turns(self):
+    async def play_bots(self):
         try:
-            while self.automatic_turn_needed():
-                await asyncio.sleep(0.5 if self.room.settling_cuts else 0.4)
+            while self.bot_on_turn():
+                await asyncio.sleep(0.4)
                 async with self.lock:
-                    if not self.automatic_turn_needed():
+                    bot = self.bot_on_turn()
+                    if bot is None:
                         return
-                    if self.room.settling_cuts:
-                        self.room.settle_next_cut()
-                    else:
-                        bot = self.bot_on_turn()
-                        move = choose_move(self.room, bot.id)
-                        if move is None:
-                            return
-                        self.room.add_line(bot.id, *move)
+                    move = choose_move(self.room, bot.id)
+                    if move is None:
+                        return
+                    self.room.add_line(bot.id, *move)
                     await self.broadcast()
         finally:
-            self.turn_task = None
+            self.bot_task = None
 
     async def broadcast(self):
         # 调用者持有房间锁，保证每个客户端按同一顺序收到快照。
@@ -132,8 +128,8 @@ class Table:
                 return
 
         await asyncio.gather(*(send(pid, ws) for pid, ws in self.sockets.items()))
-        if self.turn_task is None and self.automatic_turn_needed():
-            self.turn_task = asyncio.create_task(self.play_automatic_turns())
+        if self.bot_task is None and self.bot_on_turn():
+            self.bot_task = asyncio.create_task(self.play_bots())
 
 
 class Lobby:

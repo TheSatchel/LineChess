@@ -65,7 +65,6 @@ class Room:
         """清空本局落子，保留已经入座的玩家及其顺序。"""
         self.lines: dict[str, LineSegment] = {}
         self.cut_queue: dict[str, deque[LineSegment]] = {}
-        self.turn_cut_sources: deque[str] = deque()
         self.turn_cuts = []
         self.skipped_ids = []
         self.scores = {pid: 0 for pid in self.players}
@@ -121,18 +120,12 @@ class Room:
             return list(self.players)[self.current_turn_index]
         return None
 
-    @property
-    def settling_cuts(self):
-        return bool(self.turn_cut_sources)
-
     def preview_line(self, player_id: str, start: Point, end: Point):
         """检查落笔并找出会被吃掉的线段。"""
         if self.state != RoomState.STARTED:
             return None, [], "当前没有进行中的棋局。"
         if any(p.status != "active" for p in self.players.values()):
             return None, [], "有玩家正在重连，请稍候。"
-        if self.settling_cuts:
-            return None, [], "待切线正在结算，请稍候。"
         if player_id != self.get_current_turn_player_id():
             return None, [], "请等待自己的回合。"
         if not start.is_grid_point() or not end.is_grid_point():
@@ -192,24 +185,24 @@ class Room:
         del self.cut_queue[source_id]
         return None
 
-    def settle_next_cut(self):
-        player_id = self.get_current_turn_player_id()
-        # 每次只移除一段，棋房会在下一次结算之前同步棋盘。
-        while self.turn_cut_sources:
-            source_id = self.turn_cut_sources.popleft()
+    def apply_turn_cuts(self, player_id):
+        cuts = []
+        # 只有切线者再次执笔时，原切线才会处理下一段。
+        for source_id in list(self.cut_queue):
+            source = self.lines.get(source_id)
+            if source is None or source.owner_id != player_id:
+                continue
             target = self.first_pending_cut(source_id)
-            if target is None or target.owner_id != player_id:
+            if target is None:
                 continue
             self.cut_queue[source_id].popleft()
             if not self.cut_queue[source_id]:
                 del self.cut_queue[source_id]
-            source = self.lines[source_id]
             self.erase_cut(source, target)
-            self.turn_cuts.append({"owner_id": target.owner_id, "cutter_id": source.owner_id})
-            self.refresh_scores({player_id})
-            break
-        if not self.turn_cut_sources:
-            self.advance_turn(include_current=True)
+            cuts.append({"owner_id": target.owner_id, "cutter_id": player_id})
+        if cuts:
+            self.refresh_scores({cut["owner_id"] for cut in cuts})
+        return cuts
 
     def refresh_scores(self, players):
         for pid in players:
@@ -223,20 +216,15 @@ class Room:
         self.state = RoomState.FINISHED
         return True
 
-    def advance_turn(self, *, include_current=False):
+    def advance_turn(self):
         blocked = 0
         while True:
-            if not include_current:
-                self.current_turn_index = (self.current_turn_index + 1) % len(self.players)
+            self.current_turn_index = (self.current_turn_index + 1) % len(self.players)
             player = self.players[self.get_current_turn_player_id()]
-            if not include_current:
-                for source_id in list(self.cut_queue):
-                    target = self.first_pending_cut(source_id)
-                    if target and target.owner_id == player.id:
-                        self.turn_cut_sources.append(source_id)
-                if self.turn_cut_sources:
-                    return
-            include_current = False
+            cuts = self.apply_turn_cuts(player.id)
+            if cuts:
+                self.turn_cuts.extend(cuts)
+                blocked = 0
             if self.finish_if_won() or player.last_line_end is None or self.open_end(player.id) is not None:
                 return
 
@@ -294,7 +282,6 @@ class Room:
                 "move_count": self.move_count,
                 "players": {pid: p.to_dict() for pid, p in self.players.items()},
                 "turn": self.get_current_turn_player_id(),
-                "settling_cuts": self.settling_cuts,
                 "lines": [dict(line.to_dict(), pending_cut=line.id in pending) for line in self.lines.values()],
                 "scores": self.scores.copy(),
                 "winner_ids": self.winner_ids.copy(),

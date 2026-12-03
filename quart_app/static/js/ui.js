@@ -45,7 +45,7 @@ export function createBoard(canvas, { onDraw, onHint }) {
     }
 
     function canDraw() {
-        return !!player() && state.room_state === 'STARTED' && !state.settling_cuts && state.turn === seat &&
+        return !!player() && state.room_state === 'STARTED' && state.turn === seat &&
             Object.values(state.players).every(p => p.status !== 'disconnected');
     }
 
@@ -65,7 +65,6 @@ export function createBoard(canvas, { onDraw, onHint }) {
         if (!seat) return showHint('正在连接，棋盘暂时只读。');
         if (state.room_state === 'FINISHED') return showHint('本局已结束。拖动或缩放可回看棋盘。');
         if (state.room_state !== 'STARTED') return showHint('等棋手到齐后，就可以在格点上画第一笔。');
-        if (state.settling_cuts) return showHint('等本回合的待切线依次消失后落笔。');
         if (!canDraw()) return showHint('拖动棋盘可平移，滚轮或双指可缩放。');
         if (pending) return showHint('正在落线…');
         const limit = player().stroke_limit;
