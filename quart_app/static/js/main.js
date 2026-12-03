@@ -1,4 +1,4 @@
-import { createBoard } from "./ui.js?v=cut-stages";
+import { createBoard } from "./ui.js?v=cut-round";
 import { openRoomSocket } from "./websocket.js";
 
 const el = id => document.getElementById(id);
@@ -323,8 +323,6 @@ function updateGame(current, state) {
         headline = names.length === 1 ? `${names[0]} 获胜` : `平局 · ${names.join("、")}`;
     } else if (paused) {
         headline = "有棋手暂时离线，等待重连";
-    } else if (state.settling_cuts) {
-        headline = "待切线正在依次消失…";
     } else if (state.room_state === "STARTED") {
         headline = state.turn === state.your_id ? "轮到你落笔"
             : turn?.is_bot ? `${turn.name} 正在落笔…` : `轮到${turn?.name ?? "对手"}落笔`;
@@ -335,7 +333,7 @@ function updateGame(current, state) {
     updateRoomControls(current);
     el("rematch").hidden = state.room_state !== "FINISHED";
     el("rematch").disabled = paused || occupants.length !== state.max_players;
-    el("cancel-move").disabled = paused || state.settling_cuts || state.turn !== state.your_id;
+    el("cancel-move").disabled = paused || state.turn !== state.your_id;
     renderScoreboard(current);
     board.setState(paused ? { ...state, turn: null } : state, state.your_id);
     if (state.room_state === "FINISHED") {
@@ -354,8 +352,8 @@ function updateGame(current, state) {
         if (!sameMove && move?.captured_count) notes.push(`${state.players[move.player_id].name}吃掉了 1 段线。`);
         const cuts = state.turn_cuts.slice(sameMove ? previous?.turn_cuts.length ?? 0 : 0);
         if (cuts.length) {
-            const names = [...new Set(cuts.map(cut => state.players[cut.owner_id].name))];
-            notes.push(`${names.join("、")}的 ${cuts.length} 段待切线消失。`);
+            const names = [...new Set(cuts.map(cut => state.players[cut.cutter_id].name))];
+            notes.push(`轮回${names.join("、")}，原切线切掉了 ${cuts.length} 段待切线。`);
         }
         const skipped = state.skipped_ids.slice(sameMove ? previous?.skipped_ids.length ?? 0 : 0);
         if (skipped.length) {
