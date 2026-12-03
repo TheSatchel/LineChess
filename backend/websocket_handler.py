@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
-from backend.game_logic import Player, Room
+from backend.bot import choose_move
+from backend.game_logic import Player, Room, RoomState
 from config import RECONNECT_TIMEOUT
 
 
@@ -32,6 +33,11 @@ class Table:
     disconnected: dict[str, float] = field(default_factory=dict)
     created: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    bot_task: asyncio.Task | None = None
+
+    @property
+    def host_id(self):
+        return next(iter(self.members), None)
 
     def summary(self):
         room = self.room
@@ -61,16 +67,55 @@ class Table:
         guest.pending_room = None
         return old_socket
 
+    def invite_bot(self, player_id):
+        if player_id != self.host_id:
+            return "请让房主邀请 AI。"
+        if self.room.state != RoomState.WAITING:
+            return "请在开局前为 AI 留一个空位。"
+        players = self.room.players.values()
+        used = {p.color.lower() for p in players}
+        number = 1 + sum(p.is_bot for p in players)
+        color = next(c for c in COLORS if c not in used)
+        self.room.add_player(Player(f"AI {number}", uuid.uuid4().hex, color, is_bot=True))
+        return None
+
+    def bot_on_turn(self):
+        if not self.members or self.disconnected:
+            return None
+        player_id = self.room.get_current_turn_player_id()
+        player = self.room.players.get(player_id)
+        return player if player and player.is_bot else None
+
+    async def play_bots(self):
+        try:
+            while self.bot_on_turn():
+                await asyncio.sleep(0.4)
+                async with self.lock:
+                    bot = self.bot_on_turn()
+                    if bot is None:
+                        return
+                    move = choose_move(self.room, bot.id)
+                    if move is None:
+                        return
+                    self.room.add_line(bot.id, *move)
+                    await self.broadcast()
+        finally:
+            self.bot_task = None
+
     async def broadcast(self):
         # 调用者持有房间锁，保证每个客户端按同一顺序收到快照。
         async def send(pid, socket):
             try:
-                await socket.send_json(self.room.get_state(pid))
+                state = self.room.get_state(pid)
+                state["payload"]["host_id"] = self.host_id
+                await socket.send_json(state)
             except (WebSocketDisconnect, OSError, RuntimeError):
                 # 连接处理器退出时负责保留座位。
                 return
 
         await asyncio.gather(*(send(pid, ws) for pid, ws in self.sockets.items()))
+        if self.bot_task is None and self.bot_on_turn():
+            self.bot_task = asyncio.create_task(self.play_bots())
 
 
 class Lobby:
@@ -100,7 +145,7 @@ class Lobby:
         table = self.table(room_id)
         if guest.room_id and guest.room_id != room_id:
             raise HTTPException(409, "请先退出当前房间。")
-        if guest.player_id not in table.members and len(table.members) >= table.room.max_players:
+        if guest.player_id not in table.members and len(table.room.players) >= table.room.max_players:
             raise HTTPException(409, "房间座位已满，请选择其他房间。")
         return table
 

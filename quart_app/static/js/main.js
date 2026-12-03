@@ -204,6 +204,7 @@ function showRoom(current) {
     say("board-hint", "");
     say("game-message", "");
     el("scoreboard").replaceChildren();
+    el("invite-ai").hidden = true;
     el("rematch").hidden = true;
     el("cancel-move").disabled = true;
     el("leave-room").disabled = false;
@@ -238,7 +239,8 @@ function renderScoreboard(state) {
         name.textContent = player.name + (player.id === state.your_id ? "（你）" : "");
         const status = document.createElement("span");
         status.className = "player-status";
-        status.textContent = player.status === "disconnected" ? "离线" : player.id === state.turn ? "执笔" : "在线";
+        status.textContent = player.status === "disconnected" ? "离线"
+            : player.id === state.turn ? "执笔" : player.is_bot ? "电脑棋手" : "在线";
         const score = document.createElement("strong");
         score.className = "player-score";
         score.textContent = `${state.scores[player.id] ?? 0} 段`;
@@ -246,6 +248,20 @@ function renderScoreboard(state) {
         fragment.append(row);
     }
     el("scoreboard").replaceChildren(fragment);
+}
+
+function updateBotInvitation(current) {
+    const button = el("invite-ai");
+    const state = current.state;
+    button.hidden = state?.room_state !== "WAITING" || state.host_id !== state.your_id;
+    button.disabled = !current.connected;
+}
+
+function inviteBot() {
+    const button = el("invite-ai");
+    if (session?.connected && session.socket.send("invite_bot")) {
+        button.disabled = true;
+    }
 }
 
 function updateGame(current, state) {
@@ -272,11 +288,13 @@ function updateGame(current, state) {
     } else if (paused) {
         headline = "有棋手暂时离线，等待重连";
     } else if (state.room_state === "STARTED") {
-        headline = state.turn === state.your_id ? "轮到你落笔" : `轮到${turn?.name ?? "对手"}落笔`;
+        headline = state.turn === state.your_id ? "轮到你落笔"
+            : turn?.is_bot ? `${turn.name} 正在落笔…` : `轮到${turn?.name ?? "对手"}落笔`;
     } else {
-        headline = `等待入座 · ${occupants.length} / ${state.max_players} 人`;
+        headline = `等待入座 · ${occupants.length} / ${state.max_players} 席`;
     }
     say("turn-info", headline);
+    updateBotInvitation(current);
     el("rematch").hidden = state.room_state !== "FINISHED";
     el("rematch").disabled = paused || occupants.length !== state.max_players;
     el("cancel-move").disabled = paused || state.turn !== state.your_id;
@@ -302,6 +320,7 @@ function retryConnection(current) {
     board.setState(current.state, null);
     el("cancel-move").disabled = true;
     el("rematch").disabled = true;
+    updateBotInvitation(current);
     say("turn-info", "连接中断，正在重新入座…");
     say("game-message", "网络恢复后会同步棋盘。");
     clearTimeout(current.retry);
@@ -325,6 +344,7 @@ async function connect(current) {
                 current.pending = false;
                 current.error = message.payload.message;
                 if (current.state) board.setState(current.state, current.state.your_id);
+                updateBotInvitation(current);
                 say("game-message", current.error);
             }
         }, event => {
@@ -453,6 +473,7 @@ async function init() {
     el("rule-select").addEventListener("change", toggleLimit);
     el("leave-room").addEventListener("click", leaveRoom);
     el("invite").addEventListener("click", invite);
+    el("invite-ai").addEventListener("click", inviteBot);
     el("rematch").addEventListener("click", () => session?.socket?.send("rematch"));
     el("cancel-move").addEventListener("click", () => board.cancel());
     el("reset-view").addEventListener("click", () => board.resetView());
