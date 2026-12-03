@@ -42,6 +42,23 @@ class LineChessTests(unittest.TestCase):
         self.assertEqual(board["scores"], {"p1": 1, "p2": 3})
         self.assertEqual(board["last_move"]["captured_count"], 2)
 
+    def test_self_crossing_preserves_both_strokes_while_eating_the_opponent(self):
+        room = self.table()
+        own = self.draw(room, "p1", (0, 0), (4, 0))
+        opponent = self.draw(room, "p2", (1, 2), (3, 2))
+        self.draw(room, "p1", (4, 0), (4, 4))
+        self.draw(room, "p2", (3, 2), (3, 3))
+        self.draw(room, "p1", (4, 4), (2, 4))
+        self.draw(room, "p2", (3, 3), (3, 4))
+        crossing = self.draw(room, "p1", (2, 4), (2, -2))
+
+        board = self.snapshot(room)
+        self.assertIn(own, room.lines)
+        self.assertIn(crossing, room.lines)
+        self.assertNotIn(opponent, room.lines)
+        self.assertEqual(board["last_move"]["captured_count"], 1)
+        self.assertEqual(board["scores"], {"p1": 4, "p2": 2})
+
     def test_endpoint_contacts_leave_both_lines_on_board(self):
         room = self.table()
         self.draw(room, "p1", (0, 0), (4, 0))
@@ -73,14 +90,14 @@ class LineChessTests(unittest.TestCase):
     def test_bent_five_wins_when_it_reconnects_previously_separated_strokes(self):
         room = self.table()
         self.draw(room, "p1", (0, 0), (1, 0))
-        self.draw(room, "p2", (8, 1), (8, 3))
+        self.draw(room, "p2", (2, 2), (2, 6))
         self.draw(room, "p1", (1, 0), (2, 0))
-        self.draw(room, "p2", (8, 3), (10, 3))
+        self.draw(room, "p2", (2, 6), (7, 6))
         self.draw(room, "p1", (2, 0), (4, 0))
-        self.draw(room, "p2", (10, 3), (7, 1))  # 乙吃掉自己的首笔。
+        self.draw(room, "p2", (7, 6), (7, 1))
         self.draw(room, "p1", (4, 0), (4, 4))
         self.draw(room, "p2", (7, 1), (3, 1))  # 甲的第四笔被吃掉。
-        self.draw(room, "p1", (4, 4), (0, 4))
+        self.draw(room, "p1", (4, 4), (0, 4))  # 甲吃掉乙的首笔。
         self.draw(room, "p2", (3, 1), (3, 2))
         self.assertEqual(self.snapshot(room)["scores"], {"p1": 3, "p2": 4})
 
@@ -97,14 +114,14 @@ class LineChessTests(unittest.TestCase):
     def branched_table(self, limit=10, mode="limited"):
         room = self.table(mode, limit=limit)
         self.draw(room, "p1", (0, 0), (3, 0))
-        self.draw(room, "p2", (6, 1), (5, 1))
+        self.draw(room, "p2", (-4, -1), (12, 1))
         self.draw(room, "p1", (3, 0), (3, 3))
-        self.draw(room, "p2", (5, 1), (2, 1))
+        self.draw(room, "p2", (12, 1), (2, 1))
         self.draw(room, "p1", (3, 3), (0, 3))
         self.draw(room, "p2", (2, 1), (2, 2))
         self.draw(room, "p1", (0, 3), (0, 0))
         self.draw(room, "p2", (2, 2), (1, 2))
-        self.draw(room, "p1", (0, 0), (-1, -1))  # 甲形成三叉，三条支线到交会点为止。
+        self.draw(room, "p1", (0, 0), (-1, -1))  # 甲形成三叉，同时吃掉乙的第一段。
         self.assertEqual(self.snapshot(room)["room_state"], "STARTED")
         self.draw(room, "p2", (1, 2), (3, 1))
         return room
@@ -113,8 +130,8 @@ class LineChessTests(unittest.TestCase):
         final = self.snapshot(self.branched_table(limit=5))
         totals = Counter(line["owner_id"] for line in final["lines"])
         self.assertEqual(totals, {"p1": 4, "p2": 4})
-        self.assertEqual(final["scores"], {"p1": 2, "p2": 2})
-        self.assertCountEqual(final["winner_ids"], ["p1", "p2"])
+        self.assertEqual(final["scores"], {"p1": 2, "p2": 4})
+        self.assertEqual(final["winner_ids"], ["p2"])
         self.assertEqual(final["finish_reason"], "limited")
         self.assertEqual(final["move_count"], 10)
         self.assertEqual(final["room_state"], "FINISHED")
@@ -122,9 +139,9 @@ class LineChessTests(unittest.TestCase):
     def test_a_fork_with_a_loop_cannot_win_by_combining_arms(self):
         room = self.branched_table(mode="five")
         self.draw(room, "p1", (-1, -1), (-2, 0))
-        self.draw(room, "p2", (3, 1), (3, 2))
+        self.draw(room, "p2", (3, 1), (2, 2))
         self.draw(room, "p1", (-2, 0), (-2, -2))
-        self.draw(room, "p2", (3, 2), (4, 2))
+        self.draw(room, "p2", (2, 2), (4, 2))
         self.draw(room, "p1", (-2, -2), (-1, -1))
         board = self.snapshot(room)
         # 三角形可以绕一圈，不能从分岔点再接上别的支线。

@@ -158,14 +158,19 @@ export function createBoard(canvas, { onDraw, onHint }) {
         ctx.fillRect(0, 0, width, height);
         drawGrid();
         ctx.lineCap = 'round';
-        for (const segment of state?.lines || []) {
-            const a = screen(segment.start);
-            const b = screen(segment.end);
-            const outline = isPale(segment.color) ? INK : PAPER;
+        const strokes = (state?.lines || []).map(({ start, end, color }) => ({
+            a: screen(start),
+            b: screen(end),
+            color,
+            outline: isPale(color) ? INK : PAPER,
+        }));
+        for (const { a, b, outline } of strokes) {
             line(a, b, outline, 5);
-            line(a, b, segment.color, 3.1);
-            dot(a, 3, segment.color, outline);
-            dot(b, 3, segment.color, outline);
+        }
+        for (const { a, b, color, outline } of strokes) {
+            line(a, b, color, 3.1);
+            dot(a, 3, color, outline);
+            dot(b, 3, color, outline);
         }
         const anchor = origin();
         const color = player()?.color || INK;
