@@ -67,8 +67,9 @@ export function createBoard(canvas, { onDraw, onHint }) {
         if (state.room_state !== 'STARTED') return showHint('等棋手到齐后，就可以在格点上画第一笔。');
         if (!canDraw()) return showHint('拖动棋盘可平移，滚轮或双指可缩放。');
         if (pending) return showHint('正在落线…');
-        if (player().last_line_end) return showHint('从标记的线尾接着画，点一个格点作为终点。');
-        if (draft) return showHint('已选起点。再点一个格点画出第一条线。');
+        const limit = player().stroke_limit;
+        if (player().last_line_end) return showHint(`从线尾接着画，单笔最长 ${limit} 格。`);
+        if (draft) return showHint(`已选起点。请在 ${limit} 格内选终点。`);
         showHint('点一个格点作为第一笔的起点。');
     }
 
@@ -158,19 +159,28 @@ export function createBoard(canvas, { onDraw, onHint }) {
         ctx.fillRect(0, 0, width, height);
         drawGrid();
         ctx.lineCap = 'round';
-        const strokes = (state?.lines || []).map(({ start, end, color }) => ({
+        const strokes = (state?.lines || []).map(({ start, end, color, pending_cut }) => ({
             a: screen(start),
             b: screen(end),
             color,
+            waiting: pending_cut && state.room_state === 'STARTED',
             outline: isPale(color) ? INK : PAPER,
         }));
         for (const { a, b, outline } of strokes) {
             line(a, b, outline, 5);
         }
-        for (const { a, b, color, outline } of strokes) {
+        for (const { a, b, color, outline, waiting } of strokes) {
+            ctx.globalAlpha = waiting ? 0.6 : 1;
             line(a, b, color, 3.1);
             dot(a, 3, color, outline);
             dot(b, 3, color, outline);
+        }
+        ctx.globalAlpha = 1;
+        for (const other of Object.values(state?.players || {})) {
+            if (other.id === seat || !other.last_line_end) continue;
+            const point = screen(other.last_line_end);
+            dot(point, 6.5, PAPER, other.color);
+            dot(point, 2.4, other.color);
         }
         const anchor = origin();
         const color = player()?.color || INK;
@@ -178,7 +188,9 @@ export function createBoard(canvas, { onDraw, onHint }) {
             const target = screen(cursor);
             if (anchor) {
                 ctx.setLineDash([5, 5]);
-                line(screen(anchor), target, isPale(color) ? INK : color, 1.8);
+                const previewColor = distance(anchor, cursor) > player().stroke_limit
+                    ? '#a54132' : isPale(color) ? INK : color;
+                line(screen(anchor), target, previewColor, 1.8);
                 ctx.setLineDash([]);
             }
             dot(target, 4, PAPER, INK);
@@ -260,6 +272,9 @@ export function createBoard(canvas, { onDraw, onHint }) {
             draft = target;
         } else if (samePoint(start, target)) {
             showHint('起点与终点需要落在两个不同的格点。');
+            return;
+        } else if (distance(start, target) > player().stroke_limit) {
+            showHint(`这一笔最长 ${player().stroke_limit} 格，请选更近的终点。`);
             return;
         } else {
             pending = true;

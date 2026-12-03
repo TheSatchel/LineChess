@@ -2,15 +2,19 @@ import unittest
 from collections import Counter
 
 from backend.bot import choose_move
-from backend.core import Point
+from backend.core import LineSegment, Point
 from backend.game_logic import Player, Room
 
 
 class LineChessTests(unittest.TestCase):
-    def table(self, mode="five", limit=10, seats=2):
+    def table(self, mode="five", limit=10, seats=2, long_strokes=False):
         room = Room("table", "线棋", mode, seats, turns_per_player=limit)
         self.assertTrue(room.add_player(Player("甲", "p1", "#274b8b"))[0])
         self.assertTrue(room.add_player(Player("乙", "p2", "#a64536"))[0])
+        if long_strokes:
+            # 沿用大尺度棋形来观察几何规则，长度上限另有默认对局测试。
+            for player in room.players.values():
+                player.stroke_limit = 100
         return room
 
     def draw(self, room, player_id, start, end):
@@ -21,8 +25,8 @@ class LineChessTests(unittest.TestCase):
     def snapshot(self, room):
         return room.get_state("p1")["payload"]
 
-    def test_one_stroke_eats_every_old_line_it_crosses(self):
-        room = self.table()
+    def test_deferred_cut_reaches_owner_when_the_turn_changes(self):
+        room = self.table(long_strokes=True)
         left = self.draw(room, "p1", (0, 0), (0, 4))
         self.draw(room, "p2", (9, 1), (8, 1))
         top = self.draw(room, "p1", (0, 4), (4, 4))
@@ -40,10 +44,11 @@ class LineChessTests(unittest.TestCase):
         self.assertEqual(by_id[new]["start"], {"x": 7, "y": 1})
         self.assertEqual(by_id[new]["end"], {"x": -1, "y": 1})
         self.assertEqual(board["scores"], {"p1": 1, "p2": 3})
-        self.assertEqual(board["last_move"]["captured_count"], 2)
+        self.assertEqual(board["last_move"]["captured_count"], 1)
+        self.assertEqual(board["turn_cuts"], [{"owner_id": "p1", "cutter_id": "p2"}])
 
     def test_self_crossing_preserves_both_strokes_while_eating_the_opponent(self):
-        room = self.table()
+        room = self.table(long_strokes=True)
         own = self.draw(room, "p1", (0, 0), (4, 0))
         opponent = self.draw(room, "p2", (1, 2), (3, 2))
         self.draw(room, "p1", (4, 0), (4, 4))
@@ -60,7 +65,7 @@ class LineChessTests(unittest.TestCase):
         self.assertEqual(board["scores"], {"p1": 4, "p2": 2})
 
     def test_endpoint_contacts_leave_both_lines_on_board(self):
-        room = self.table()
+        room = self.table(long_strokes=True)
         self.draw(room, "p1", (0, 0), (4, 0))
         self.draw(room, "p2", (2, 2), (2, 0))
         self.draw(room, "p1", (4, 0), (4, 2))
@@ -70,7 +75,7 @@ class LineChessTests(unittest.TestCase):
         self.assertEqual(board["scores"], {"p1": 2, "p2": 2})
 
     def test_rejected_stroke_changes_neither_board_nor_turn(self):
-        room = self.table()
+        room = self.table(long_strokes=True)
         self.draw(room, "p1", (0, 0), (4, 0))
         self.draw(room, "p2", (2, 2), (2, 0))
         before = self.snapshot(room)
@@ -88,7 +93,7 @@ class LineChessTests(unittest.TestCase):
                 self.assertEqual(self.snapshot(room), before)
 
     def test_bent_five_wins_when_it_reconnects_previously_separated_strokes(self):
-        room = self.table()
+        room = self.table(long_strokes=True)
         self.draw(room, "p1", (0, 0), (1, 0))
         self.draw(room, "p2", (2, 2), (2, 6))
         self.draw(room, "p1", (1, 0), (2, 0))
@@ -112,7 +117,7 @@ class LineChessTests(unittest.TestCase):
         self.assertEqual(self.snapshot(room), final)
 
     def branched_table(self, limit=10, mode="limited"):
-        room = self.table(mode, limit=limit)
+        room = self.table(mode, limit=limit, long_strokes=True)
         self.draw(room, "p1", (0, 0), (3, 0))
         self.draw(room, "p2", (-4, -1), (12, 1))
         self.draw(room, "p1", (3, 0), (3, 3))
@@ -204,7 +209,7 @@ class LineChessTests(unittest.TestCase):
         room = Room("table", "线棋", "five", 2)
         room.add_player(Player("甲", "p1", "#274b8b"))
         room.add_player(Player("AI 1", "bot", "#a64536", is_bot=True))
-        original = self.draw(room, "p1", (0, 0), (4, 0))
+        original = self.draw(room, "p1", (0, 0), (3, 0))
         before = self.snapshot(room)
 
         start, end = choose_move(room, "bot")
@@ -213,7 +218,100 @@ class LineChessTests(unittest.TestCase):
         self.assertNotIn(original, room.lines)
         self.assertTrue(self.snapshot(room)["players"]["bot"]["is_bot"])
 
-        self.draw(room, "p1", (4, 0), (5, 0))
+        self.draw(room, "p1", (3, 0), (4, 0))
         next_start, next_end = choose_move(room, "bot")
         self.assertEqual(next_start, end)
         self.assertIsNotNone(room.add_line("bot", next_start, next_end)[0])
+
+    def test_stroke_limit_starts_at_three_grows_and_shrinks_on_actual_cuts(self):
+        room = self.table()
+        before = self.snapshot(room)
+        self.assertEqual(before["players"]["p1"]["stroke_limit"], 3)
+        self.assertEqual(before["players"]["p2"]["stroke_limit"], 3)
+        # 横跨三格还多一格斜向偏移，按直线距离超过上限。
+        self.assertIsNone(room.add_line("p1", Point(0, 0), Point(3, 1))[0])
+        self.assertEqual(self.snapshot(room), before)
+        self.draw(room, "p1", (0, 0), (2, 0))
+        self.draw(room, "p2", (1, -1), (1, 1))
+        self.assertEqual(room.players["p1"].stroke_limit, 4)
+        self.assertEqual(room.players["p2"].stroke_limit, 3)
+
+        previous_limit = self.draw(room, "p1", (2, 0), (-2, 0))
+        self.assertIn(previous_limit, room.lines)
+        self.assertEqual(room.lines[previous_limit].length, 4)
+        self.assertEqual(room.players["p1"].stroke_limit, 3)
+        self.assertEqual(room.players["p2"].stroke_limit, 4)
+        room.rematch()
+        self.assertEqual([p.stroke_limit for p in room.players.values()], [3, 3])
+
+    def before_rescue(self):
+        room = self.table(seats=3)
+        room.add_player(Player("丙", "p3", "#704990"))
+        self.draw(room, "p1", (-2, 0), (-1, 0))
+        first = self.draw(room, "p2", (0, -1), (0, 1))
+        later = self.draw(room, "p3", (1, -1), (1, 1))
+        cutter = self.draw(room, "p1", (-1, 0), (2, 0))
+        board = self.snapshot(room)
+        pending = next(line for line in board["lines"] if line["id"] == later)
+        self.assertNotIn(first, room.lines)
+        self.assertTrue(pending["pending_cut"])
+        self.assertEqual(board["scores"]["p3"], 1)
+        self.assertEqual(board["players"]["p3"]["stroke_limit"], 3)
+        return room, cutter, later
+
+    def test_pending_line_is_cut_only_on_its_owners_turn(self):
+        room, _, later = self.before_rescue()
+        self.draw(room, "p2", (0, 1), (0, 2))
+        board = self.snapshot(room)
+        self.assertNotIn(later, room.lines)
+        self.assertEqual(board["turn"], "p3")
+        self.assertEqual(board["turn_cuts"], [{"owner_id": "p3", "cutter_id": "p1"}])
+        self.assertEqual(board["scores"]["p3"], 0)
+        self.assertEqual(board["players"]["p3"]["stroke_limit"], 4)
+
+    def test_cutting_the_source_saves_later_lines(self):
+        room, cutter, later = self.before_rescue()
+        self.draw(room, "p2", (0, 1), (0, -1))
+        board = self.snapshot(room)
+        saved = next(line for line in board["lines"] if line["id"] == later)
+        self.assertNotIn(cutter, room.lines)
+        self.assertFalse(saved["pending_cut"])
+        self.assertEqual(board["turn"], "p3")
+        self.assertEqual(board["turn_cuts"], [])
+        self.assertEqual(board["scores"]["p3"], 1)
+        self.assertEqual(board["players"]["p3"]["stroke_limit"], 3)
+        self.assertEqual(board["players"]["p1"]["stroke_limit"], 4)
+
+    def test_no_legal_grid_direction_skips_one_turn(self):
+        room = self.table()
+        room.players["p2"].last_line_end = Point(0, 0)
+        for x, y in [(1, 0), (0, 1), (1, 1), (1, -1), (2, 1), (2, -1), (1, 2), (1, -2)]:
+            old = LineSegment(Point(-x, -y), Point(x, y), "#a64536", "p2")
+            room.lines[old.id] = old
+        self.draw(room, "p1", (10, 10), (11, 10))
+        board = self.snapshot(room)
+        self.assertEqual(board["turn"], "p1")
+        self.assertEqual(board["move_count"], 2)
+        self.assertEqual(board["skipped_ids"], ["p2"])
+
+    def test_three_hits_remain_ordered_across_two_owner_turns(self):
+        room = self.table("limited", long_strokes=True)
+        left = self.draw(room, "p1", (0, -2), (0, 2))
+        self.draw(room, "p2", (8, 0), (7, 0))
+        self.draw(room, "p1", (0, 2), (2, 2))
+        self.draw(room, "p2", (7, 0), (6, 0))
+        middle = self.draw(room, "p1", (2, 2), (2, -2))
+        self.draw(room, "p2", (6, 0), (5, 0))
+        self.draw(room, "p1", (2, -2), (4, -2))
+        self.draw(room, "p2", (5, 0), (5, 1))
+        right = self.draw(room, "p1", (4, -2), (4, 2))
+        self.draw(room, "p2", (5, 1), (-1, 1))
+
+        board = self.snapshot(room)
+        self.assertNotIn(right, room.lines)  # 按切线方向先碰到右边。
+        self.assertNotIn(middle, room.lines)  # 接着轮到甲，队首先消失。
+        self.assertTrue(next(line for line in board["lines"] if line["id"] == left)["pending_cut"])
+        self.draw(room, "p1", (4, 2), (4, 3))
+        self.assertIn(left, room.lines)
+        self.draw(room, "p2", (-1, 1), (-1, 2))
+        self.assertNotIn(left, room.lines)

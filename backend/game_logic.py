@@ -1,8 +1,13 @@
+from collections import deque
 from enum import Enum, auto
+from math import gcd
 
 from backend.core import LineSegment, Point
 from backend.rules import rule_manager
 from backend.rules.chains import longest_chain
+
+
+MIN_STROKE_LENGTH = 3
 
 
 class RoomState(Enum):
@@ -19,8 +24,12 @@ class Player:
         self.color = color
         self.is_bot = is_bot
         self.status = "active"
+        self.reset_round()
+
+    def reset_round(self):
         self.last_line_end = None
         self.moves = 0
+        self.stroke_limit = MIN_STROKE_LENGTH
 
     def to_dict(self):
         return {
@@ -30,6 +39,7 @@ class Player:
             "is_bot": self.is_bot,
             "status": self.status,
             "last_line_end": self.last_line_end.to_dict() if self.last_line_end else None,
+            "stroke_limit": self.stroke_limit,
             "moves": self.moves,
         }
 
@@ -54,10 +64,12 @@ class Room:
     def rematch(self):
         """清空本局落子，保留已经入座的玩家及其顺序。"""
         self.lines: dict[str, LineSegment] = {}
+        self.cut_queue: dict[str, deque[LineSegment]] = {}
+        self.turn_cuts = []
+        self.skipped_ids = []
         self.scores = {pid: 0 for pid in self.players}
         for player in self.players.values():
-            player.last_line_end = None
-            player.moves = 0
+            player.reset_round()
         self.current_turn_index = 0
         self.move_count = 0
         self.winner_ids = []
@@ -83,6 +95,17 @@ class Room:
         self.scores[player.id] = 0
         self._update_seats()
         return True, ""
+
+    def resize(self, max_players):
+        if self.state != RoomState.WAITING:
+            return "请在开局前调整座位数。"
+        if type(max_players) is not int or not 2 <= max_players <= 10:
+            return "座位数请选择 2 至 10 人。"
+        if max_players < len(self.players):
+            return "座位数不能少于已入座人数，请先移出棋手。"
+        self.max_players = max_players
+        self._update_seats()
+        return None
 
     def remove_player(self, player_id: str):
         if player_id not in self.players:
@@ -112,42 +135,130 @@ class Room:
         player = self.players[player_id]
         if player.last_line_end is not None and start != player.last_line_end:
             return None, [], "请从自己上一笔的终点接着画。"
+        if (end.x - start.x) ** 2 + (end.y - start.y) ** 2 > player.stroke_limit ** 2:
+            return None, [], f"这一笔最长 {player.stroke_limit} 格，请选更近的终点。"
 
         line = LineSegment(start, end, player.color, player_id)
-        captured = []
+        hits = []
         for existing in self.lines.values():
             if line.overlaps(existing):
                 return None, [], "不能覆盖已有线段，请另选终点。"
-            if existing.owner_id != player_id and line.intersects(existing):
-                captured.append(existing)
-        return line, captured, ""
+            if existing.owner_id != player_id:
+                position = line.crossing_position(existing)
+                if position is not None:
+                    hits.append((position, existing))
+        hits.sort(key=lambda hit: hit[0])
+        return line, [old for _, old in hits], ""
+
+    def open_end(self, player_id):
+        """从当前线尾找一个合法格点。更短的同向线段优先。"""
+        player = self.players[player_id]
+        start = player.last_line_end
+        for step in range(1, player.stroke_limit + 1):
+            for offset in range(-step, step + 1):
+                if step * step + offset * offset > player.stroke_limit ** 2 or gcd(step, offset) != 1:
+                    continue
+                for dx, dy in {(step, offset), (-step, offset), (offset, step), (offset, -step)}:
+                    end = Point(start.x + dx, start.y + dy)
+                    if not end.is_grid_point():
+                        continue
+                    line = LineSegment(start, end, player.color, player_id)
+                    if not any(line.overlaps(old) for old in self.lines.values()):
+                        return end
+        return None
+
+    def erase_cut(self, cutter, target):
+        del self.lines[target.id]
+        self.cut_queue.pop(target.id, None)
+        self.players[target.owner_id].stroke_limit += 1
+        attacker = self.players[cutter.owner_id]
+        attacker.stroke_limit = max(MIN_STROKE_LENGTH, attacker.stroke_limit - 1)
+
+    def apply_turn_cuts(self, player_id):
+        cuts = []
+        # 一笔的待切线始终按当时穿过的顺序处理，每次轮到原主处理一段。
+        for source_id in list(self.cut_queue):
+            pending = self.cut_queue.get(source_id)
+            if pending is None:
+                continue
+            while pending and pending[0].id not in self.lines:
+                pending.popleft()
+            if pending and pending[0].owner_id == player_id:
+                target = pending.popleft()
+                source = self.lines[source_id]
+                self.erase_cut(source, target)
+                cuts.append({"owner_id": target.owner_id, "cutter_id": source.owner_id})
+            if not pending:
+                del self.cut_queue[source_id]
+        if cuts:
+            self.refresh_scores({player_id})
+        return cuts
+
+    def refresh_scores(self, players):
+        for pid in players:
+            self.scores[pid] = longest_chain(line for line in self.lines.values() if line.owner_id == pid)
+
+    def finish_if_won(self, line=None):
+        result = self.rule.check_win_condition(self, line)
+        if result is None:
+            return False
+        self.winner_ids, self.finish_reason = result
+        self.state = RoomState.FINISHED
+        return True
+
+    def advance_turn(self):
+        blocked = 0
+        while True:
+            self.current_turn_index = (self.current_turn_index + 1) % len(self.players)
+            player = self.players[self.get_current_turn_player_id()]
+            cuts = self.apply_turn_cuts(player.id)
+            if cuts:
+                self.turn_cuts.extend(cuts)
+                blocked = 0
+            if self.finish_if_won() or player.last_line_end is None or self.open_end(player.id) is not None:
+                return
+
+            self.skipped_ids.append(player.id)
+            player.moves += 1
+            self.move_count += 1
+            if self.finish_if_won():
+                return
+            blocked += 1
+            if blocked >= len(self.players) and not self.cut_queue:
+                high = max(self.scores.values())
+                self.winner_ids = [pid for pid, score in self.scores.items() if score == high]
+                self.finish_reason = "blocked"
+                self.state = RoomState.FINISHED
+                return
 
     def add_line(self, player_id: str, start: Point, end: Point):
         line, captured, reason = self.preview_line(player_id, start, end)
         if line is None:
             return None, reason
         player = self.players[player_id]
-        for old_line in captured:
-            del self.lines[old_line.id]
         self.lines[line.id] = line
+        changed_players = {player_id}
+        if captured:
+            first, *later = captured
+            self.erase_cut(line, first)
+            changed_players.add(first.owner_id)
+            if later:
+                self.cut_queue[line.id] = deque(later)
         player.last_line_end = end
         player.moves += 1
         self.move_count += 1
         self.last_move = {
-            "player_id": player_id, "line_id": line.id, "captured_count": len(captured),
+            "player_id": player_id, "line_id": line.id, "captured_count": int(bool(captured)),
         }
-        changed_players = {player_id} | {old.owner_id for old in captured}
-        for pid in changed_players:
-            self.scores[pid] = longest_chain(line for line in self.lines.values() if line.owner_id == pid)
-        result = self.rule.check_win_condition(self, line)
-        if result:
-            self.winner_ids, self.finish_reason = result
-            self.state = RoomState.FINISHED
-        else:
-            self.current_turn_index = (self.current_turn_index + 1) % len(self.players)
+        self.turn_cuts = []
+        self.skipped_ids = []
+        self.refresh_scores(changed_players)
+        if not self.finish_if_won(line):
+            self.advance_turn()
         return line.to_dict(), ""
 
     def get_state(self, player_id: str):
+        pending = {line.id for group in self.cut_queue.values() for line in group}
         return {
             "type": "init_state",
             "payload": {
@@ -161,10 +272,12 @@ class Room:
                 "move_count": self.move_count,
                 "players": {pid: p.to_dict() for pid, p in self.players.items()},
                 "turn": self.get_current_turn_player_id(),
-                "lines": [line.to_dict() for line in self.lines.values()],
+                "lines": [dict(line.to_dict(), pending_cut=line.id in pending) for line in self.lines.values()],
                 "scores": self.scores.copy(),
                 "winner_ids": self.winner_ids.copy(),
                 "finish_reason": self.finish_reason,
                 "last_move": self.last_move,
+                "turn_cuts": self.turn_cuts,
+                "skipped_ids": self.skipped_ids,
             },
         }

@@ -69,6 +69,21 @@ async def play(socket: WebSocket, room_id: str, token: str = ""):
                     if reason:
                         await error(socket, reason)
                         continue
+                elif action in ("resize_room", "kick_player"):
+                    payload = msg.get("payload")
+                    if not isinstance(payload, dict):
+                        await error(socket, "请提供房间操作的内容。")
+                        continue
+                    if action == "resize_room":
+                        reason = room.resize(payload.get("max_players")) if pid == table.host_id else "只有房主可以调整座位数。"
+                        if reason:
+                            await error(socket, reason)
+                            continue
+                    else:
+                        reason = await lobby.kick(table, pid, payload.get("player_id"))
+                        if reason:
+                            await error(socket, reason)
+                        continue
                 elif action == "rematch":
                     if room.state.name != "FINISHED" or table.disconnected:
                         await error(socket, "请等本局结束、所有棋手在线后再开一局。")
