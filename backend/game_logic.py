@@ -65,6 +65,7 @@ class Room:
         """清空本局落子，保留已经入座的玩家及其顺序。"""
         self.lines: dict[str, LineSegment] = {}
         self.cut_queue: dict[str, deque[LineSegment]] = {}
+        self.turn_cut_sources: deque[str] = deque()
         self.turn_cuts = []
         self.skipped_ids = []
         self.scores = {pid: 0 for pid in self.players}
@@ -120,12 +121,18 @@ class Room:
             return list(self.players)[self.current_turn_index]
         return None
 
+    @property
+    def settling_cuts(self):
+        return bool(self.turn_cut_sources)
+
     def preview_line(self, player_id: str, start: Point, end: Point):
         """检查落笔并找出会被吃掉的线段。"""
         if self.state != RoomState.STARTED:
             return None, [], "当前没有进行中的棋局。"
         if any(p.status != "active" for p in self.players.values()):
             return None, [], "有玩家正在重连，请稍候。"
+        if self.settling_cuts:
+            return None, [], "待切线正在结算，请稍候。"
         if player_id != self.get_current_turn_player_id():
             return None, [], "请等待自己的回合。"
         if not start.is_grid_point() or not end.is_grid_point():
@@ -174,25 +181,35 @@ class Room:
         attacker = self.players[cutter.owner_id]
         attacker.stroke_limit = max(MIN_STROKE_LENGTH, attacker.stroke_limit - 1)
 
-    def apply_turn_cuts(self, player_id):
-        cuts = []
-        # 一笔的待切线始终按当时穿过的顺序处理，每次轮到原主处理一段。
-        for source_id in list(self.cut_queue):
-            pending = self.cut_queue.get(source_id)
-            if pending is None:
+    def first_pending_cut(self, source_id):
+        pending = self.cut_queue.get(source_id)
+        if pending is None:
+            return None
+        while pending and pending[0].id not in self.lines:
+            pending.popleft()
+        if pending:
+            return pending[0]
+        del self.cut_queue[source_id]
+        return None
+
+    def settle_next_cut(self):
+        player_id = self.get_current_turn_player_id()
+        # 每次只移除一段，棋房会在下一次结算之前同步棋盘。
+        while self.turn_cut_sources:
+            source_id = self.turn_cut_sources.popleft()
+            target = self.first_pending_cut(source_id)
+            if target is None or target.owner_id != player_id:
                 continue
-            while pending and pending[0].id not in self.lines:
-                pending.popleft()
-            if pending and pending[0].owner_id == player_id:
-                target = pending.popleft()
-                source = self.lines[source_id]
-                self.erase_cut(source, target)
-                cuts.append({"owner_id": target.owner_id, "cutter_id": source.owner_id})
-            if not pending:
+            self.cut_queue[source_id].popleft()
+            if not self.cut_queue[source_id]:
                 del self.cut_queue[source_id]
-        if cuts:
+            source = self.lines[source_id]
+            self.erase_cut(source, target)
+            self.turn_cuts.append({"owner_id": target.owner_id, "cutter_id": source.owner_id})
             self.refresh_scores({player_id})
-        return cuts
+            break
+        if not self.turn_cut_sources:
+            self.advance_turn(include_current=True)
 
     def refresh_scores(self, players):
         for pid in players:
@@ -206,15 +223,20 @@ class Room:
         self.state = RoomState.FINISHED
         return True
 
-    def advance_turn(self):
+    def advance_turn(self, *, include_current=False):
         blocked = 0
         while True:
-            self.current_turn_index = (self.current_turn_index + 1) % len(self.players)
+            if not include_current:
+                self.current_turn_index = (self.current_turn_index + 1) % len(self.players)
             player = self.players[self.get_current_turn_player_id()]
-            cuts = self.apply_turn_cuts(player.id)
-            if cuts:
-                self.turn_cuts.extend(cuts)
-                blocked = 0
+            if not include_current:
+                for source_id in list(self.cut_queue):
+                    target = self.first_pending_cut(source_id)
+                    if target and target.owner_id == player.id:
+                        self.turn_cut_sources.append(source_id)
+                if self.turn_cut_sources:
+                    return
+            include_current = False
             if self.finish_if_won() or player.last_line_end is None or self.open_end(player.id) is not None:
                 return
 
@@ -272,6 +294,7 @@ class Room:
                 "move_count": self.move_count,
                 "players": {pid: p.to_dict() for pid, p in self.players.items()},
                 "turn": self.get_current_turn_player_id(),
+                "settling_cuts": self.settling_cuts,
                 "lines": [dict(line.to_dict(), pending_cut=line.id in pending) for line in self.lines.values()],
                 "scores": self.scores.copy(),
                 "winner_ids": self.winner_ids.copy(),
