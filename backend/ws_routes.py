@@ -64,7 +64,12 @@ async def play(socket: WebSocket, room_id: str, token: str = ""):
                     await lobby.remove(table, pid)
                     await close_seat(socket)
                     return
-                if action == "rematch":
+                if action == "invite_bot":
+                    reason = table.invite_bot(pid)
+                    if reason:
+                        await error(socket, reason)
+                        continue
+                elif action == "rematch":
                     if room.state.name != "FINISHED" or table.disconnected:
                         await error(socket, "请等本局结束、所有棋手在线后再开一局。")
                         continue

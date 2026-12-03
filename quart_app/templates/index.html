@@ -55,7 +55,11 @@
     </section>
     <section id="game" aria-labelledby="room-title" hidden>
       <div class="game-head"><div><p id="game-mode" class="game-mode"></p><h1 id="room-title">棋房</h1></div>
-        <div class="room-actions"><button id="invite" class="outline" type="button">邀请棋友</button><button id="leave-room" class="text-button" type="button">离开棋房</button></div>
+        <div class="room-actions">
+          <button id="invite-ai" class="outline" type="button" hidden>邀请 AI</button>
+          <button id="invite" class="outline" type="button">邀请棋友</button>
+          <button id="leave-room" class="text-button" type="button">离开棋房</button>
+        </div>
       </div>
       <div class="game-layout">
         <section class="board-section" aria-label="对弈棋盘">

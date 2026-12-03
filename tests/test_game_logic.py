@@ -1,6 +1,7 @@
 import unittest
 from collections import Counter
 
+from backend.bot import choose_move
 from backend.core import Point
 from backend.game_logic import Player, Room
 
@@ -181,3 +182,21 @@ class LineChessTests(unittest.TestCase):
         self.assertEqual(waiting["room_state"], "WAITING")
         self.assertEqual(waiting["lines"], [])
         self.assertEqual(set(waiting["players"]), {"p1", "p3"})
+
+    def test_bot_chooses_a_legal_capture_and_continues_from_its_tip(self):
+        room = Room("table", "线棋", "five", 2)
+        room.add_player(Player("甲", "p1", "#274b8b"))
+        room.add_player(Player("AI 1", "bot", "#a64536", is_bot=True))
+        original = self.draw(room, "p1", (0, 0), (4, 0))
+        before = self.snapshot(room)
+
+        start, end = choose_move(room, "bot")
+        self.assertEqual(self.snapshot(room), before)
+        self.assertIsNotNone(room.add_line("bot", start, end)[0])
+        self.assertNotIn(original, room.lines)
+        self.assertTrue(self.snapshot(room)["players"]["bot"]["is_bot"])
+
+        self.draw(room, "p1", (4, 0), (5, 0))
+        next_start, next_end = choose_move(room, "bot")
+        self.assertEqual(next_start, end)
+        self.assertIsNotNone(room.add_line("bot", next_start, next_end)[0])

@@ -13,10 +13,11 @@ class RoomState(Enum):
 
 
 class Player:
-    def __init__(self, name: str, player_id: str, color: str):
+    def __init__(self, name: str, player_id: str, color: str, *, is_bot: bool = False):
         self.name = name
         self.id = player_id
         self.color = color
+        self.is_bot = is_bot
         self.status = "active"
         self.last_line_end = None
         self.moves = 0
@@ -26,6 +27,7 @@ class Player:
             "id": self.id,
             "name": self.name,
             "color": self.color,
+            "is_bot": self.is_bot,
             "status": self.status,
             "last_line_end": self.last_line_end.to_dict() if self.last_line_end else None,
             "moves": self.moves,
@@ -95,29 +97,36 @@ class Room:
             return list(self.players)[self.current_turn_index]
         return None
 
-    def add_line(self, player_id: str, start: Point, end: Point):
+    def preview_line(self, player_id: str, start: Point, end: Point):
+        """检查落笔并找出会被吃掉的线段。"""
         if self.state != RoomState.STARTED:
-            return None, "当前没有进行中的棋局。"
+            return None, [], "当前没有进行中的棋局。"
         if any(p.status != "active" for p in self.players.values()):
-            return None, "有玩家正在重连，请稍候。"
+            return None, [], "有玩家正在重连，请稍候。"
         if player_id != self.get_current_turn_player_id():
-            return None, "请等待自己的回合。"
+            return None, [], "请等待自己的回合。"
         if not start.is_grid_point() or not end.is_grid_point():
-            return None, "请在有效的整数格点上落子。"
+            return None, [], "请在有效的整数格点上落子。"
         if start == end:
-            return None, "请选择两个不同的格点。"
+            return None, [], "请选择两个不同的格点。"
         player = self.players[player_id]
         if player.last_line_end is not None and start != player.last_line_end:
-            return None, "请从自己上一笔的终点接着画。"
+            return None, [], "请从自己上一笔的终点接着画。"
 
         line = LineSegment(start, end, player.color, player_id)
         captured = []
         for existing in self.lines.values():
             if line.overlaps(existing):
-                return None, "不能覆盖已有线段，请另选终点。"
+                return None, [], "不能覆盖已有线段，请另选终点。"
             if line.intersects(existing):
                 captured.append(existing)
+        return line, captured, ""
 
+    def add_line(self, player_id: str, start: Point, end: Point):
+        line, captured, reason = self.preview_line(player_id, start, end)
+        if line is None:
+            return None, reason
+        player = self.players[player_id]
         for old_line in captured:
             del self.lines[old_line.id]
         self.lines[line.id] = line
