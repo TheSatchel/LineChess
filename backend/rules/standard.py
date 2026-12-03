@@ -7,8 +7,9 @@ class FiveLineRule(Rule):
     description = "率先将自己的五段线首尾相连即可获胜，线链可以转弯。"
 
     def check_win_condition(self, room, new_line):
-        if room.scores[new_line.owner_id] >= 5:
-            return [new_line.owner_id], "five"
+        winners = [pid for pid, score in room.scores.items() if score >= 5]
+        if winners:
+            return winners, "five"
         return None
 
 

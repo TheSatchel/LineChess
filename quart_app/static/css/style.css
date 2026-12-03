@@ -73,12 +73,17 @@ input::placeholder { color: #666e7d }
 .tool-group button { padding: 4px 9px; min-height: 32px; font-size: .8rem }
 .game-side { padding-left: 18px }
 .score-explain { margin-top: 2px }
+#room-capacity { display: flex; align-items: flex-end; gap: 8px; margin: 13px 0 2px }
+#room-capacity label { min-width: 0; flex: 1 }
+#room-capacity button { min-height: 40px; padding-inline: 9px; flex-shrink: 0 }
 #scoreboard { list-style: none; padding: 0; margin: 12px 0 }
 .player-row { display: grid; grid-template-columns: 11px minmax(0,1fr) auto; align-items: center; gap: 2px 8px; padding: 11px 0; border-bottom: 1px solid var(--rule) }
 .player-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--player-color); box-shadow: 0 0 0 1px #48526750 }
 .player-name { grid-column: 2 }
 .player-status { grid-column: 2; font-size: .78rem; color: var(--muted) }
 .player-score { grid-column: 3; grid-row: 1 / span 2; font-size: .88rem; font-variant-numeric: tabular-nums }
+.player-row.can-kick .player-score { grid-row: 1; text-align: right }
+.player-kick { grid-column: 3; grid-row: 2; justify-self: end; padding: 1px 0; color: var(--red); font-size: .77rem; white-space: nowrap }
 .player-row.is-current .player-name { color: var(--blue) }
 dialog { width: min(90vw,480px); max-height: 85dvh; overflow: auto; color: var(--ink); padding: 24px; background: var(--panel); border: 1px solid var(--rule); border-radius: 12px }
 dialog::backdrop { background: #1c253859 }

@@ -205,6 +205,7 @@ function showRoom(current) {
     say("game-message", "");
     el("scoreboard").replaceChildren();
     el("invite-ai").hidden = true;
+    el("room-capacity").hidden = true;
     el("rematch").hidden = true;
     el("cancel-move").disabled = true;
     el("leave-room").disabled = false;
@@ -226,7 +227,9 @@ function clearRoom(message) {
     refreshRooms();
 }
 
-function renderScoreboard(state) {
+function renderScoreboard(current) {
+    const state = current.state;
+    const isHost = state.host_id === state.your_id;
     const fragment = document.createDocumentFragment();
     for (const player of Object.values(state.players)) {
         const row = document.createElement("li");
@@ -239,22 +242,48 @@ function renderScoreboard(state) {
         name.textContent = player.name + (player.id === state.your_id ? "（你）" : "");
         const status = document.createElement("span");
         status.className = "player-status";
-        status.textContent = player.status === "disconnected" ? "离线"
+        const activity = player.status === "disconnected" ? "离线"
             : player.id === state.turn ? "执笔" : player.is_bot ? "电脑棋手" : "在线";
+        status.textContent = `${activity} · 单笔 ≤ ${player.stroke_limit} 格`;
         const score = document.createElement("strong");
         score.className = "player-score";
         score.textContent = `${state.scores[player.id] ?? 0} 段`;
         row.append(dot, name, status, score);
+        if (isHost && player.id !== state.your_id) {
+            const kick = document.createElement("button");
+            kick.type = "button";
+            kick.className = "text-button player-kick";
+            kick.textContent = "移出";
+            kick.setAttribute("aria-label", `移出 ${player.name}`);
+            kick.disabled = !current.connected;
+            kick.addEventListener("click", () => {
+                if (!current.connected || session !== current) return;
+                if (state.room_state !== "WAITING" &&
+                    !window.confirm(`移出 ${player.name} 将结束本局并回到等待入座。继续吗？`)) return;
+                kick.disabled = current.socket.send("kick_player", { player_id: player.id });
+            });
+            row.classList.add("can-kick");
+            row.append(kick);
+        }
         fragment.append(row);
     }
     el("scoreboard").replaceChildren(fragment);
 }
 
-function updateBotInvitation(current) {
+function updateRoomControls(current) {
     const button = el("invite-ai");
     const state = current.state;
     button.hidden = state?.room_state !== "WAITING" || state.host_id !== state.your_id;
     button.disabled = !current.connected;
+    const form = el("room-capacity");
+    form.hidden = button.hidden;
+    if (!form.hidden) {
+        const input = el("room-capacity-value");
+        input.min = Math.max(2, Object.keys(state.players).length);
+        input.value = state.max_players;
+        input.disabled = !current.connected;
+        form.querySelector("button").disabled = !current.connected;
+    }
 }
 
 function inviteBot() {
@@ -262,6 +291,13 @@ function inviteBot() {
     if (session?.connected && session.socket.send("invite_bot")) {
         button.disabled = true;
     }
+}
+
+function resizeRoom(event) {
+    event.preventDefault();
+    if (!session?.connected) return;
+    const maxPlayers = Number(el("room-capacity-value").value);
+    event.submitter.disabled = session.socket.send("resize_room", { max_players: maxPlayers });
 }
 
 function updateGame(current, state) {
@@ -294,23 +330,34 @@ function updateGame(current, state) {
         headline = `等待入座 · ${occupants.length} / ${state.max_players} 席`;
     }
     say("turn-info", headline);
-    updateBotInvitation(current);
+    updateRoomControls(current);
     el("rematch").hidden = state.room_state !== "FINISHED";
     el("rematch").disabled = paused || occupants.length !== state.max_players;
     el("cancel-move").disabled = paused || state.turn !== state.your_id;
-    renderScoreboard(state);
+    renderScoreboard(current);
     board.setState(paused ? { ...state, turn: null } : state, state.your_id);
     if (state.room_state === "FINISHED") {
         const longest = Math.max(0, ...Object.values(state.scores));
-        say("game-message", state.rule_id === "five" ? "五段连成，本局结束。" : `步数已满。终局最长连线为 ${longest} 段。`);
-    } else if (previous && state.move_count === previous.move_count + 1) {
-        const move = state.last_move;
-        const who = state.players[move?.player_id]?.name ?? "棋手";
-        say("game-message", move?.captured_count ? `${who}的这一笔吃掉了 ${move.captured_count} 段线。` : "");
+        const ending = state.finish_reason === "five" ? "五段连成，本局结束。"
+            : state.finish_reason === "blocked" ? `所有棋手都无合法落点。终局最长连线为 ${longest} 段。`
+            : `步数已满。终局最长连线为 ${longest} 段。`;
+        say("game-message", ending);
     } else if (previous?.room_state === "STARTED" && state.room_state === "WAITING" && !paused) {
         say("game-message", "有棋手离席。新棋手入座后重新开局。");
     } else {
-        say("game-message", "");
+        const notes = [];
+        const move = state.last_move;
+        const pending = state.lines.filter(line => line.pending_cut).length;
+        if (previous?.last_move?.line_id !== move?.line_id) {
+            if (move?.captured_count) notes.push(`${state.players[move.player_id].name}吃掉了 1 段线。`);
+            if (state.turn_cuts.length) notes.push(`${state.turn_cuts.length} 段待切线在原主回合消失。`);
+            if (state.skipped_ids.length) {
+                const names = [...new Set(state.skipped_ids)].map(id => state.players[id].name);
+                notes.push(`${names.join("、")}无合法落点，跳过。`);
+            }
+        }
+        if (pending) notes.push(`还有 ${pending} 段待切线，仍计分。`);
+        say("game-message", notes.join(" "));
     }
 }
 
@@ -320,7 +367,8 @@ function retryConnection(current) {
     board.setState(current.state, null);
     el("cancel-move").disabled = true;
     el("rematch").disabled = true;
-    updateBotInvitation(current);
+    updateRoomControls(current);
+    if (current.state) renderScoreboard(current);
     say("turn-info", "连接中断，正在重新入座…");
     say("game-message", "网络恢复后会同步棋盘。");
     clearTimeout(current.retry);
@@ -340,17 +388,21 @@ async function connect(current) {
             } else if (message.type === "left_room") {
                 store.removeItem(key("leave"));
                 clearRoom("已离开棋桌。");
+            } else if (message.type === "kicked") {
+                clearRoom("房主已移出你的座位。");
             } else if (message.type === "error") {
                 current.pending = false;
                 current.error = message.payload.message;
                 if (current.state) board.setState(current.state, current.state.your_id);
-                updateBotInvitation(current);
+                updateRoomControls(current);
+                if (current.state) renderScoreboard(current);
                 say("game-message", current.error);
             }
         }, event => {
             if (session !== current || current.socket !== socket || current.leaving) return;
-            if (event.code === 4001 || event.code === 1008) {
-                clearRoom(event.reason || current.error || "座位不可用，请重新入座。");
+            if ([4001, 4003, 1008].includes(event.code)) {
+                clearRoom(event.code === 4003 ? "房主已移出你的座位。"
+                    : event.reason || current.error || "座位不可用，请重新入座。");
             } else {
                 retryConnection(current);
             }
@@ -474,6 +526,7 @@ async function init() {
     el("leave-room").addEventListener("click", leaveRoom);
     el("invite").addEventListener("click", invite);
     el("invite-ai").addEventListener("click", inviteBot);
+    el("room-capacity").addEventListener("submit", resizeRoom);
     el("rematch").addEventListener("click", () => session?.socket?.send("rematch"));
     el("cancel-move").addEventListener("click", () => board.cancel());
     el("reset-view").addEventListener("click", () => board.resetView());

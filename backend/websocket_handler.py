@@ -36,6 +36,7 @@ class Table:
     members: dict[str, Guest] = field(default_factory=dict)
     sockets: dict[str, WebSocket] = field(default_factory=dict)
     disconnected: dict[str, float] = field(default_factory=dict)
+    kicked: set[str] = field(default_factory=set)
     created: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     bot_task: asyncio.Task | None = None
@@ -86,7 +87,8 @@ class Table:
             return "请让房主邀请 AI。"
         if self.room.state != RoomState.WAITING:
             return "请在开局前为 AI 留一个空位。"
-        number = 1 + sum(p.is_bot for p in self.room.players.values())
+        names = {p.name for p in self.room.players.values() if p.is_bot}
+        number = next(i for i in range(1, self.room.max_players) if f"AI {i}" not in names)
         color = self.seat_color()
         self.room.add_player(Player(f"AI {number}", uuid.uuid4().hex, color, is_bot=True))
         return None
@@ -155,11 +157,29 @@ class Lobby:
 
     def check_join(self, room_id, guest):
         table = self.table(room_id)
+        if guest.player_id in table.kicked:
+            raise HTTPException(403, "房主已移出你的座位。")
         if guest.room_id and guest.room_id != room_id:
             raise HTTPException(409, "请先退出当前房间。")
         if guest.player_id not in table.members and len(table.room.players) >= table.room.max_players:
             raise HTTPException(409, "房间座位已满，请选择其他房间。")
         return table
+
+    async def kick(self, table, actor_id, target_id):
+        if actor_id != table.host_id:
+            return "只有房主可以移出棋手。"
+        if not isinstance(target_id, str) or target_id == actor_id or target_id not in table.room.players:
+            return "请选择要移出的其他棋手。"
+        if target_id in table.members:
+            table.kicked.add(target_id)
+            socket = table.sockets.get(target_id)
+            await self.remove(table, target_id)
+            if socket:
+                await close_seat(socket, kicked=True)
+        else:
+            table.room.remove_player(target_id)
+            await table.broadcast()
+        return None
 
     async def remove(self, table, pid):
         # 显式离座和保留期到期共用这条路径；调用者持有房间锁。
@@ -192,9 +212,9 @@ class Lobby:
                     del self.guests[token]
 
 
-async def close_seat(socket):
+async def close_seat(socket, *, kicked=False):
     try:
-        await socket.send_json({"type": "left_room", "payload": {}})
-        await socket.close(code=1000)
+        await socket.send_json({"type": "kicked" if kicked else "left_room", "payload": {}})
+        await socket.close(code=4003 if kicked else 1000)
     except (WebSocketDisconnect, OSError, RuntimeError):
         pass

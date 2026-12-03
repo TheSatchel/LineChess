@@ -1,6 +1,7 @@
 import math
 import uuid
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 
 @dataclass(frozen=True)
@@ -41,16 +42,24 @@ class LineSegment:
             "id": self.id,
         }
 
-    def intersects(self, other):
-        """两条线的内部严格交叉时返回交点，触及端点不吃线。"""
+    def crossing_position(self, other):
+        """返回严格交点沿本线从起点到终点的位置比例。"""
         a, b = self.start, self.end
         c, d = other.start, other.end
         side_c, side_d = orientation(a, b, c), orientation(a, b, d)
         side_a, side_b = orientation(c, d, a), orientation(c, d, b)
         if side_c * side_d >= 0 or side_a * side_b >= 0:
             return None
-        t = side_a / (side_a - side_b)
-        return Point(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y))
+        return Fraction(side_a, side_a - side_b)
+
+    def intersects(self, other):
+        """两条线的内部严格交叉时返回交点，触及端点不吃线。"""
+        t = self.crossing_position(other)
+        if t is not None:
+            return Point(
+                float(self.start.x + t * (self.end.x - self.start.x)),
+                float(self.start.y + t * (self.end.y - self.start.y)),
+            )
 
     def overlaps(self, other):
         """同一条直线上的公共部分有长度时，不能落子。"""
