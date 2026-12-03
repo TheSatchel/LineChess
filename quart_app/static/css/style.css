@@ -1,0 +1,113 @@
+:root {
+  color-scheme: light;
+  --paper: #f5f4f0; --panel: #fdfcf9; --ink: #252d3d; --muted: #555e70;
+  --rule: #cdd0d6; --blue: #274b8b; --blue-dark: #1d3665; --tint: #e9eef7; --red: #a54132;
+  font: 16px/1.55 "DM Sans","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  color: var(--ink); background: var(--paper);
+}
+*, *::before, *::after { box-sizing: border-box }
+body { margin: 0; min-width: 280px }
+[hidden] { display: none !important }
+h1,h2,p,figure,ul,dl,dd { margin: 0 }
+h1,h2,dt,strong { font-weight: 650 }
+button,input,select { font: inherit; color: inherit }
+button { cursor: pointer; touch-action: manipulation }
+button:disabled { cursor: default; opacity: .52 }
+button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible { outline: 3px solid #a5552e; outline-offset: 2px }
+::selection { background: #dbe5fa; color: var(--ink) }
+.mast { height: 66px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--rule); padding-inline: max(5vw,calc((100vw - 1160px)/2)) }
+.brand { display: flex; align-items: center; gap: 12px; font-family: "Baskervville",Georgia,serif; font-weight: 700; font-size: 24px; letter-spacing: -.04em }
+.brand-cn { border-left: 1px solid var(--rule); padding-left: 11px; font: 600 14px/1.2 "PingFang SC",system-ui,sans-serif; letter-spacing: .05em }
+.brand-mark { position: relative; width: 27px; height: 27px; background: var(--blue); border-radius: 4px }
+.brand-mark::before, .brand-mark::after { position: absolute; content: ""; width: 10px; height: 10px; transform: skewY(-30deg); border: solid #fdfcf9; border-width: 2px 0 0 2px }
+.brand-mark::before { left: 6px; top: 11px }
+.brand-mark::after { left: 14px; top: 7px; height: 12px; width: 7px; transform: rotate(180deg) skewY(-30deg) }
+main { width: min(90%,1160px); margin: 0 auto 4rem }
+h1 { font: 650 2.7rem/1.18 "STSong","Songti SC","Noto Serif CJK SC",serif; letter-spacing: -.035em; overflow-wrap: anywhere }
+h2 { font-size: 1.16rem; line-height: 1.4 }
+.lobby-head,.game-head { padding: 2.4rem 0 1.7rem }
+.lobby-head p { margin: .55rem 0 0; color: var(--muted) }
+.lobby-layout,.game-layout { display: grid; grid-template-columns: minmax(0,1.66fr) minmax(280px,1fr); gap: 3.2rem; align-items: start }
+.lobby-main,.desk,.game-side,.board-section { min-width: 0 }
+.lesson { background: var(--panel); border: 1px solid var(--rule); border-radius: 12px; overflow: hidden }
+.lesson-paper { width: 100%; height: 197px; background: #e8edf5 }
+#lesson-board { width: 100%; height: 100%; display: block }
+figcaption,.section-row,.room-actions,.board-top,.board-tools,.tool-group,.game-head { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+figcaption { padding: 17px 20px; border-top: 1px solid var(--rule) }
+figcaption p,.score-explain,.quiet,.form-help,#board-hint { color: var(--muted); font-size: .87rem }
+figcaption p { margin-top: 3px }
+.text-button { border: 0; padding: 6px 2px; background: transparent; color: var(--blue); font-size: .88rem; font-weight: 600 }
+.text-button:hover { text-decoration: underline; text-underline-offset: 4px }
+.outline,.primary,.tool-group button { border: 1px solid #8a98b1; border-radius: 6px; padding: 9px 16px; background: var(--panel); white-space: nowrap; color: var(--blue); font-size: .88rem; font-weight: 600 }
+.outline:hover,.tool-group button:hover { background: var(--tint) }
+.primary { border-color: var(--blue); background: var(--blue); color: white; min-height: 44px }
+.primary:hover { background: var(--blue-dark) }
+.rooms { margin-top: 1.65rem }
+.rooms .section-row { border-bottom: 1px solid var(--rule); padding-bottom: 9px }
+#room-chart > p { padding: 1.35rem 0; color: var(--muted); font-size: .9rem }
+.room-entry { width: 100%; text-align: left; background: transparent; display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 15px 7px; border: 0; border-bottom: 1px solid var(--rule) }
+.room-entry:not(:disabled):hover,.room-entry.is-invited { background: var(--tint) }
+.room-entry-name,.player-name { overflow-wrap: anywhere; font-weight: 600 }
+.room-entry-meta { flex-shrink: 0; font-size: .82rem; color: var(--muted) }
+.desk,.game-side { padding-left: 2rem; border-left: 1px solid var(--rule) }
+.identity,.form-pair { display: grid; gap: 12px }
+.identity { grid-template-columns: minmax(0,1fr) 100px; margin: 11px 0 21px }
+label { display: flex; flex-direction: column; gap: 5px; font-size: .82rem; font-weight: 600; color: var(--muted) }
+input,select { height: 40px; min-width: 0; width: 100%; border-radius: 5px; background: var(--panel); border: 1px solid #a6adbb; padding: 0 10px; font-size: .94rem; font-weight: 450; color: var(--ink) }
+input::placeholder { color: #666e7d }
+#color { border-bottom: 3px solid var(--chosen-color, #274b8b); cursor: pointer }
+#create-room-form { border-top: 1px solid var(--rule); padding-top: 18px; display: grid; gap: 13px }
+.form-pair { grid-template-columns: minmax(0,1.6fr) minmax(80px,1fr) }
+.feedback { font-size: .9rem; color: var(--ink); overflow-wrap: anywhere }
+.feedback:not(:empty) { margin: 12px 0 }
+.feedback.is-error,.feedback[data-kind=error] { color: var(--red) }
+.game-layout { grid-template-columns: minmax(0,1fr) 238px; gap: 25px }
+.game-mode,#round-progress { color: var(--muted); font-size: .85rem }
+.game-mode { margin-bottom: 6px }
+.board-section { border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; background: var(--panel) }
+.board-top,.board-tools { padding: 11px 16px }
+.board-top { border-bottom: 1px solid var(--rule); flex-wrap: wrap }
+.board-tools { border-top: 1px solid var(--rule); flex-wrap: wrap }
+#chessboard { width: 100%; display: block; height: min(55vh,535px); min-height: 270px; touch-action: none; background: var(--panel) }
+.tool-group { gap: 4px }
+.tool-group button { padding: 4px 9px; min-height: 32px; font-size: .8rem }
+.game-side { padding-left: 18px }
+.score-explain { margin-top: 2px }
+#scoreboard { list-style: none; padding: 0; margin: 12px 0 }
+.player-row { display: grid; grid-template-columns: 11px minmax(0,1fr) auto; align-items: center; gap: 2px 8px; padding: 11px 0; border-bottom: 1px solid var(--rule) }
+.player-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--player-color); box-shadow: 0 0 0 1px #48526750 }
+.player-name { grid-column: 2 }
+.player-status { grid-column: 2; font-size: .78rem; color: var(--muted) }
+.player-score { grid-column: 3; grid-row: 1 / span 2; font-size: .88rem; font-variant-numeric: tabular-nums }
+.player-row.is-current .player-name { color: var(--blue) }
+dialog { width: min(90vw,480px); max-height: 85dvh; overflow: auto; color: var(--ink); padding: 24px; background: var(--panel); border: 1px solid var(--rule); border-radius: 12px }
+dialog::backdrop { background: #1c253859 }
+.guide-steps dt { margin: 1em 0 .15em; color: var(--blue) }
+.guide-steps dd { font-size: .94rem }
+@media (max-width: 800px) {
+  .lobby-layout { gap: 1.5rem; grid-template-columns: minmax(0,1.35fr) minmax(255px,1fr) }
+  .desk { padding-left: 1rem }
+  .game-layout { grid-template-columns: minmax(0,1fr) 170px; gap: 14px }
+  .game-side { padding-left: 12px }
+}
+@media (max-width: 650px) {
+  .mast { height: 54px; padding-inline: 5% }
+  main { margin-bottom: 2rem }
+  .brand { font-size: 20px }
+  h1 { font-size: 2rem }
+  .lobby-head,.game-head { padding: 1.5rem 0 1.1rem }
+  .lobby-head p { font-size: .9rem }
+  .lobby-layout,.game-layout { grid-template-columns: minmax(0,1fr); gap: 22px }
+  .lobby-main { display: contents }
+  .rooms { order: 1; margin: 0 }
+  .desk { order: 2; padding: 0; border: 0 }
+  .lesson { order: 3 }
+  .lesson-paper { height: 146px }
+  figcaption { padding: 12px }
+  .game-head { align-items: flex-start; gap: 8px }
+  .room-actions { flex-direction: column; align-items: flex-end; gap: 2px; flex-shrink: 0 }
+  .game-side { border: 0; padding: 0 }
+  #chessboard { height: 45dvh; min-height: 235px }
+  .board-top,.board-tools { padding: 8px 10px }
+  .room-entry { flex-wrap: wrap; gap: 4px 12px }
+}

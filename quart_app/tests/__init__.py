@@ -1,0 +1,1 @@
+# Test package initialization for quart_app

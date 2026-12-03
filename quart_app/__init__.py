@@ -1,0 +1,1 @@
+# Quart application package initialization

@@ -1,0 +1,173 @@
+import unittest
+from collections import Counter
+
+from backend.core import Point
+from backend.game_logic import Player, Room
+
+
+class LineChessTests(unittest.TestCase):
+    def table(self, mode="five", limit=10, seats=2):
+        room = Room("table", "线棋", mode, seats, turns_per_player=limit)
+        self.assertTrue(room.add_player(Player("甲", "p1", "#274b8b"))[0])
+        self.assertTrue(room.add_player(Player("乙", "p2", "#a64536"))[0])
+        return room
+
+    def draw(self, room, player_id, start, end):
+        line, message = room.add_line(player_id, Point(*start), Point(*end))
+        self.assertIsNotNone(line, message)
+        return line["id"]
+
+    def snapshot(self, room):
+        return room.get_state("p1")["payload"]
+
+    def test_one_stroke_eats_every_old_line_it_crosses(self):
+        room = self.table()
+        left = self.draw(room, "p1", (0, 0), (0, 4))
+        self.draw(room, "p2", (9, 1), (8, 1))
+        top = self.draw(room, "p1", (0, 4), (4, 4))
+        self.draw(room, "p2", (8, 1), (7, 1))
+        right = self.draw(room, "p1", (4, 4), (4, 0))
+        self.assertEqual(self.snapshot(room)["scores"]["p1"], 3)
+
+        new = self.draw(room, "p2", (7, 1), (-1, 1))
+        board = self.snapshot(room)
+        by_id = {line["id"]: line for line in board["lines"]}
+        self.assertEqual(len(by_id), 4)
+        self.assertNotIn(left, by_id)
+        self.assertNotIn(right, by_id)
+        self.assertIn(top, by_id)
+        self.assertEqual(by_id[new]["start"], {"x": 7, "y": 1})
+        self.assertEqual(by_id[new]["end"], {"x": -1, "y": 1})
+        self.assertEqual(board["scores"], {"p1": 1, "p2": 3})
+        self.assertEqual(board["last_move"]["captured_count"], 2)
+
+    def test_endpoint_contacts_leave_both_lines_on_board(self):
+        room = self.table()
+        self.draw(room, "p1", (0, 0), (4, 0))
+        self.draw(room, "p2", (2, 2), (2, 0))
+        self.draw(room, "p1", (4, 0), (4, 2))
+        self.draw(room, "p2", (2, 0), (4, 2))
+        board = self.snapshot(room)
+        self.assertEqual(len(board["lines"]), 4)
+        self.assertEqual(board["scores"], {"p1": 2, "p2": 2})
+
+    def test_rejected_stroke_changes_neither_board_nor_turn(self):
+        room = self.table()
+        self.draw(room, "p1", (0, 0), (4, 0))
+        self.draw(room, "p2", (2, 2), (2, 0))
+        before = self.snapshot(room)
+        invalid = [
+            ("p2", (2, 0), (0, 1)),  # 还没有轮到乙。
+            ("p1", (3, 1), (0, 1)),  # 没从上一笔的终点起笔。
+            ("p1", (4, 0), (4, 0)),  # 起点和终点重合。
+            ("p1", (4, 0), (1, 0)),  # 覆盖已有线段。
+        ]
+        for player_id, start, end in invalid:
+            with self.subTest(player_id=player_id, start=start, end=end):
+                line, message = room.add_line(player_id, Point(*start), Point(*end))
+                self.assertIsNone(line)
+                self.assertTrue(message)
+                self.assertEqual(self.snapshot(room), before)
+
+    def test_bent_five_wins_when_it_reconnects_previously_separated_strokes(self):
+        room = self.table()
+        self.draw(room, "p1", (0, 0), (1, 0))
+        self.draw(room, "p2", (8, 1), (8, 3))
+        self.draw(room, "p1", (1, 0), (2, 0))
+        self.draw(room, "p2", (8, 3), (10, 3))
+        self.draw(room, "p1", (2, 0), (4, 0))
+        self.draw(room, "p2", (10, 3), (7, 1))  # 乙吃掉自己的首笔。
+        self.draw(room, "p1", (4, 0), (4, 4))
+        self.draw(room, "p2", (7, 1), (3, 1))  # 甲的第四笔被吃掉。
+        self.draw(room, "p1", (4, 4), (0, 4))
+        self.draw(room, "p2", (3, 1), (3, 2))
+        self.assertEqual(self.snapshot(room)["scores"], {"p1": 3, "p2": 4})
+
+        self.draw(room, "p1", (0, 4), (0, 0))  # 接回首笔的起点，两段旧线重新连通。
+        final = self.snapshot(room)
+        self.assertEqual(final["scores"], {"p1": 5, "p2": 4})
+        self.assertEqual(final["room_state"], "FINISHED")
+        self.assertEqual(final["winner_ids"], ["p1"])
+        self.assertEqual(final["finish_reason"], "five")
+        self.assertIsNone(final["turn"])
+        self.assertIsNone(room.add_line("p2", Point(3, 2), Point(1, 2))[0])
+        self.assertEqual(self.snapshot(room), final)
+
+    def branched_table(self, limit):
+        room = self.table("limited", limit=limit)
+        self.draw(room, "p1", (0, 0), (3, 0))
+        self.draw(room, "p2", (6, 1), (5, 1))
+        self.draw(room, "p1", (3, 0), (3, 3))
+        self.draw(room, "p2", (5, 1), (2, 1))
+        self.draw(room, "p1", (3, 3), (0, 3))
+        self.draw(room, "p2", (2, 1), (2, 2))
+        self.draw(room, "p1", (0, 3), (0, 0))
+        self.draw(room, "p2", (2, 2), (1, 2))
+        self.draw(room, "p1", (0, 0), (-1, -1))  # 甲形成三叉，不能把三条分支全算进一条路。
+        self.assertEqual(self.snapshot(room)["room_state"], "STARTED")
+        self.draw(room, "p2", (1, 2), (3, 1))
+        return room
+
+    def test_limited_compares_longest_trail_not_total_surviving_strokes(self):
+        final = self.snapshot(self.branched_table(limit=5))
+        totals = Counter(line["owner_id"] for line in final["lines"])
+        self.assertEqual(totals, {"p1": 4, "p2": 4})
+        self.assertEqual(final["scores"], {"p1": 3, "p2": 2})
+        self.assertEqual(final["winner_ids"], ["p1"])
+        self.assertEqual(final["finish_reason"], "limited")
+        self.assertEqual(final["move_count"], 10)
+        self.assertEqual(final["room_state"], "FINISHED")
+
+    def test_loop_on_a_branch_can_return_to_the_same_endpoint(self):
+        room = self.branched_table(limit=8)
+        self.draw(room, "p1", (-1, -1), (-2, 0))
+        self.draw(room, "p2", (3, 1), (3, 2))
+        self.draw(room, "p1", (-2, 0), (-2, -2))
+        self.draw(room, "p2", (3, 2), (4, 2))
+        self.draw(room, "p1", (-2, -2), (-1, -1))
+        board = self.snapshot(room)
+        # 甲可以走完整个三角并接上两条分支，一条线不能计两次。
+        self.assertEqual(sum(line["owner_id"] == "p1" for line in board["lines"]), 7)
+        self.assertEqual(board["scores"]["p1"], 6)
+
+    def test_limited_finishes_after_every_seat_plays_and_can_end_tied(self):
+        room = self.table("limited", limit=6)
+        for step in range(6):
+            self.draw(room, "p1", (step, 0), (step + 1, 0))
+            self.assertEqual(self.snapshot(room)["room_state"], "STARTED")
+            self.draw(room, "p2", (step, 1), (step + 1, 1))
+        final = self.snapshot(room)
+        self.assertEqual(final["room_state"], "FINISHED")
+        self.assertCountEqual(final["winner_ids"], ["p1", "p2"])
+        self.assertEqual(final["scores"], {"p1": 6, "p2": 6})
+
+        room.rematch()
+        fresh = self.snapshot(room)
+        self.assertEqual(fresh["room_state"], "STARTED")
+        self.assertEqual(fresh["turn"], "p1")
+        self.assertEqual(fresh["move_count"], 0)
+        self.assertEqual(fresh["scores"], {"p1": 0, "p2": 0})
+        self.assertEqual(fresh["lines"], [])
+        self.assertEqual(fresh["winner_ids"], [])
+        self.assertIsNone(fresh["finish_reason"])
+        for player in fresh["players"].values():
+            self.assertIsNone(player["last_line_end"])
+
+    def test_room_waits_for_all_seats_before_the_first_move(self):
+        room = self.table(seats=3)
+        before = self.snapshot(room)
+        self.assertEqual(before["room_state"], "WAITING")
+        self.assertIsNone(before["turn"])
+        self.assertIsNone(room.add_line("p1", Point(0, 0), Point(1, 1))[0])
+        self.assertEqual(self.snapshot(room), before)
+
+        self.assertTrue(room.add_player(Player("丙", "p3", "#704990"))[0])
+        self.draw(room, "p1", (0, 0), (1, 0))
+        self.draw(room, "p2", (0, 1), (1, 1))
+        self.draw(room, "p3", (0, 2), (1, 2))
+        self.assertEqual(self.snapshot(room)["turn"], "p1")
+        room.remove_player("p2")
+        waiting = self.snapshot(room)
+        self.assertEqual(waiting["room_state"], "WAITING")
+        self.assertEqual(waiting["lines"], [])
+        self.assertEqual(set(waiting["players"]), {"p1", "p3"})

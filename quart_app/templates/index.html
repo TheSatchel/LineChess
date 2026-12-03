@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f5f4f0">
+  <title>线棋 · Line Chess</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <header class="mast">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span lang="en">Line Chess</span><span class="brand-cn">线棋</span></div>
+    <button class="text-button" id="open-guide" type="button">玩法说明</button>
+  </header>
+  <main>
+    <section id="lobby" aria-labelledby="lobby-title">
+      <div class="lobby-head"><h1 id="lobby-title">对弈大厅</h1><p>从自己的线尾接上一笔，穿过旧线就能把它吃掉。</p></div>
+      <div class="lobby-layout">
+        <div class="lobby-main">
+          <figure class="lesson" aria-labelledby="lesson-title">
+            <div class="lesson-paper"><canvas id="lesson-board" role="img" aria-label="蓝线已有三段，红线准备穿过中间一段。"></canvas></div>
+            <figcaption>
+              <div><h2 id="lesson-title">一笔吃线</h2><p id="lesson-caption" aria-live="polite">试着落下红线，看看蓝线还剩几段。</p></div>
+              <button id="lesson-move" type="button" class="outline">落下红线</button>
+            </figcaption>
+          </figure>
+          <section class="rooms" aria-labelledby="rooms-heading">
+            <div class="section-row"><h2 id="rooms-heading">棋房</h2><button id="refresh-rooms" type="button" class="text-button">刷新列表</button></div>
+            <div id="room-chart"><p class="quiet">正在读取棋房…</p></div>
+          </section>
+        </div>
+        <aside class="desk" aria-label="棋手与棋房设置">
+          <h2>你的棋手</h2>
+          <div class="identity">
+            <label>昵称<input id="username" type="text" maxlength="24" placeholder="给自己起个名字" autocomplete="off"></label>
+            <label>线色<select id="color" aria-label="你的线色">
+              <option value="#274b8b">墨蓝</option><option value="#a64536">砖红</option><option value="#704990">藤紫</option><option value="#995716">赭黄</option><option value="#9a426c">莓红</option><option value="#4b5872">石墨</option><option value="#84452d">栗棕</option><option value="#534ba0">靛紫</option><option value="#475b93">灰蓝</option><option value="#754b66">梅紫</option>
+            </select></label>
+          </div>
+          <form id="create-room-form">
+            <h2>新开一局</h2>
+            <label>房名<input id="new-room-name" type="text" maxlength="48" placeholder="例如：靠窗那桌" autocomplete="off"></label>
+            <div class="form-pair">
+              <label>胜负规则<select id="rule-select"><option value="five">五线连胜</option><option value="limited">限步比长</option></select></label>
+              <label>座位<select id="max-players"><option value="2">2 人</option><option value="3">3 人</option><option value="4">4 人</option><option value="5">5 人</option><option value="6">6 人</option><option value="7">7 人</option><option value="8">8 人</option><option value="9">9 人</option><option value="10">10 人</option></select></label>
+            </div>
+            <label id="limit-field" hidden>每人可走步数<input id="turn-limit" type="number" value="10" min="1" max="30" step="1"></label>
+            <p class="form-help" id="mode-description">先把自己的五段线首尾接成一条，就赢。可以转弯。</p>
+            <button class="primary" type="submit">创建棋房</button>
+          </form>
+          <p id="lobby-message" class="feedback" role="status"></p>
+        </aside>
+      </div>
+    </section>
+    <section id="game" aria-labelledby="room-title" hidden>
+      <div class="game-head"><div><p id="game-mode" class="game-mode"></p><h1 id="room-title">棋房</h1></div>
+        <div class="room-actions"><button id="invite" class="outline" type="button">邀请棋友</button><button id="leave-room" class="text-button" type="button">离开棋房</button></div>
+      </div>
+      <div class="game-layout">
+        <section class="board-section" aria-label="对弈棋盘">
+          <div class="board-top"><strong id="turn-info" aria-live="polite">等待棋友入座</strong><span id="round-progress"></span></div>
+          <canvas id="chessboard" tabindex="0" aria-label="线棋棋盘"></canvas>
+          <div class="board-tools"><span id="board-hint">点击格点落子。</span><div class="tool-group">
+            <button type="button" id="cancel-move">取消选点</button>
+            <button type="button" id="zoom-out" aria-label="缩小棋盘">−</button>
+            <button type="button" id="zoom-in" aria-label="放大棋盘">+</button>
+            <button type="button" id="reset-view">归位</button>
+          </div></div>
+        </section>
+        <aside class="game-side"><h2>棋手</h2><p class="score-explain">按当前最长连线计分</p><ul id="scoreboard"></ul>
+          <p id="game-message" class="feedback" role="status"></p><button id="rematch" type="button" class="primary" hidden>再来一局</button>
+        </aside>
+      </div>
+    </section>
+  </main>
+  <dialog id="guide" aria-labelledby="guide-title">
+    <div class="section-row"><h2 id="guide-title">玩法说明</h2><button class="text-button" id="close-guide" type="button">关闭</button></div>
+    <dl class="guide-steps">
+      <dt>接线</dt><dd>轮到你时，第一笔先点起点，再点终点。之后每笔都从自己上一笔的终点出发。你可以转弯，也可以接回旧线的端点。</dd>
+      <dt>吃线</dt><dd>新线穿过旧线的内部，整条被穿过的旧线就消失。一次可以吃掉多条线，包括自己的线。端点相碰不会吃线，已有的线段不能重叠。</dd>
+      <dt>数连线</dt><dd>顺着自己的线从端点走到端点，每段只走一次。能一笔走过的最多段数，就是你的最长连线。被吃断后重新接上的线也算。</dd>
+      <dt>定胜负</dt><dd>五线连胜局，最先连到五段的棋手获胜。限步比长局，每人走完约定步数后，最长连线更长的棋手获胜，长度相同就并列。</dd>
+    </dl>
+  </dialog>
+  <script type="module" src="/static/js/guide.js"></script>
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>
