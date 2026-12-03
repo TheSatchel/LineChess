@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f5f4f0">
   <title>线棋 · Line Chess</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="/static/css/style.css?v=seat-controls">
 </head>
 <body>
   <header class="mast">
@@ -63,7 +63,14 @@
       </div>
       <div class="game-layout">
         <section class="board-section" aria-label="对弈棋盘">
-          <div class="board-top"><strong id="turn-info" aria-live="polite">等待棋友入座</strong><span id="round-progress"></span></div>
+          <div class="board-top">
+            <strong id="turn-info" aria-live="polite">等待棋友入座</strong>
+            <form id="room-capacity" hidden>
+              <label>座位数<input id="room-capacity-value" type="number" min="2" max="10" step="1" required></label>
+              <button type="submit" class="outline">调整人数</button>
+            </form>
+            <span id="round-progress"></span>
+          </div>
           <canvas id="chessboard" tabindex="0" aria-label="线棋棋盘"></canvas>
           <div class="board-tools"><span id="board-hint">点击格点落子。</span><div class="tool-group">
             <button type="button" id="cancel-move">取消选点</button>
@@ -73,10 +80,6 @@
           </div></div>
         </section>
         <aside class="game-side"><h2>棋手</h2><p class="score-explain">按当前最长连线计分</p>
-          <form id="room-capacity" hidden>
-            <label>座位数<input id="room-capacity-value" type="number" min="2" max="10" step="1" required></label>
-            <button type="submit" class="outline">调整人数</button>
-          </form>
           <ul id="scoreboard"></ul>
           <p id="game-message" class="feedback" role="status"></p><button id="rematch" type="button" class="primary" hidden>再来一局</button>
         </aside>
@@ -94,6 +97,6 @@
     </dl>
   </dialog>
   <script type="module" src="/static/js/guide.js"></script>
-  <script type="module" src="/static/js/main.js"></script>
+  <script type="module" src="/static/js/main.js?v=cut-stages"></script>
 </body>
 </html>

@@ -17,9 +17,11 @@ class LineChessTests(unittest.TestCase):
                 player.stroke_limit = 100
         return room
 
-    def draw(self, room, player_id, start, end):
+    def draw(self, room, player_id, start, end, *, settle=True):
         line, message = room.add_line(player_id, Point(*start), Point(*end))
         self.assertIsNotNone(line, message)
+        while settle and room.settling_cuts:
+            room.settle_next_cut()
         return line["id"]
 
     def snapshot(self, room):
@@ -34,8 +36,16 @@ class LineChessTests(unittest.TestCase):
         right = self.draw(room, "p1", (4, 4), (4, 0))
         self.assertEqual(self.snapshot(room)["scores"]["p1"], 3)
 
-        new = self.draw(room, "p2", (7, 1), (-1, 1))
+        new = self.draw(room, "p2", (7, 1), (-1, 1), settle=False)
+        first = self.snapshot(room)
+        self.assertNotIn(right, room.lines)
+        self.assertTrue(next(line for line in first["lines"] if line["id"] == left)["pending_cut"])
+        self.assertEqual(first["scores"]["p1"], 2)
+        self.assertTrue(first["settling_cuts"])
+        self.assertIsNone(room.add_line("p1", Point(4, 0), Point(4, 1))[0])
+        room.settle_next_cut()
         board = self.snapshot(room)
+        self.assertFalse(board["settling_cuts"])
         by_id = {line["id"]: line for line in board["lines"]}
         self.assertEqual(len(by_id), 4)
         self.assertNotIn(left, by_id)
@@ -261,7 +271,10 @@ class LineChessTests(unittest.TestCase):
 
     def test_pending_line_is_cut_only_on_its_owners_turn(self):
         room, _, later = self.before_rescue()
-        self.draw(room, "p2", (0, 1), (0, 2))
+        self.draw(room, "p2", (0, 1), (0, 2), settle=False)
+        self.assertIn(later, room.lines)
+        self.assertTrue(room.settling_cuts)
+        room.settle_next_cut()
         board = self.snapshot(room)
         self.assertNotIn(later, room.lines)
         self.assertEqual(board["turn"], "p3")

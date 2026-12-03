@@ -67,15 +67,17 @@ input::placeholder { color: #666e7d }
 .board-section { border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; background: var(--panel) }
 .board-top,.board-tools { padding: 11px 16px }
 .board-top { border-bottom: 1px solid var(--rule); flex-wrap: wrap }
+.board-top #round-progress:empty, #room-capacity:not([hidden]) + #round-progress { display: none }
 .board-tools { border-top: 1px solid var(--rule); flex-wrap: wrap }
 #chessboard { width: 100%; display: block; height: min(55vh,535px); min-height: 270px; touch-action: none; background: var(--panel) }
 .tool-group { gap: 4px }
 .tool-group button { padding: 4px 9px; min-height: 32px; font-size: .8rem }
 .game-side { padding-left: 18px }
 .score-explain { margin-top: 2px }
-#room-capacity { display: flex; align-items: flex-end; gap: 8px; margin: 13px 0 2px }
-#room-capacity label { min-width: 0; flex: 1 }
-#room-capacity button { min-height: 40px; padding-inline: 9px; flex-shrink: 0 }
+#room-capacity { display: flex; align-items: center; gap: 8px }
+#room-capacity label { flex-direction: row; align-items: center; gap: 8px; white-space: nowrap }
+#room-capacity input { width: 3.5rem; height: 36px; padding-inline: 8px }
+#room-capacity button { min-height: 36px; padding: 5px 10px }
 #scoreboard { list-style: none; padding: 0; margin: 12px 0 }
 .player-row { display: grid; grid-template-columns: 11px minmax(0,1fr) auto; align-items: center; gap: 2px 8px; padding: 11px 0; border-bottom: 1px solid var(--rule) }
 .player-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--player-color); box-shadow: 0 0 0 1px #48526750 }
@@ -115,4 +117,8 @@ dialog::backdrop { background: #1c253859 }
   #chessboard { height: 45dvh; min-height: 235px }
   .board-top,.board-tools { padding: 8px 10px }
   .room-entry { flex-wrap: wrap; gap: 4px 12px }
+}
+@media (max-width: 460px) {
+  #room-capacity { flex: 1 0 100%; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--rule) }
+  #room-capacity input,#room-capacity button { min-height: 40px }
 }
