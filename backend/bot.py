@@ -28,11 +28,9 @@ def choose_move(room, player_id):
                 line, captured, _ = room.preview_line(player_id, start, end)
                 if line is None:
                     continue
-                eaten = {old.id for old in captured}
-                survivors = [old for old in own_lines if old.id not in eaten]
                 score = (
-                    longest_chain([*survivors, line]),
-                    sum(old.owner_id != player_id for old in captured),
+                    longest_chain([*own_lines, line]),
+                    len(captured),
                     -((end.x - target.x) ** 2 + (end.y - target.y) ** 2),
                     -step,
                 )

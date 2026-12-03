@@ -118,7 +118,7 @@ class Room:
         for existing in self.lines.values():
             if line.overlaps(existing):
                 return None, [], "不能覆盖已有线段，请另选终点。"
-            if line.intersects(existing):
+            if existing.owner_id != player_id and line.intersects(existing):
                 captured.append(existing)
         return line, captured, ""
 

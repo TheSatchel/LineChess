@@ -13,6 +13,11 @@ from config import RECONNECT_TIMEOUT
 
 COLORS = ("#274b8b", "#a64536", "#704990", "#995716", "#9a426c",
           "#4b5872", "#84452d", "#534ba0", "#475b93", "#754b66")
+MIN_COLOR_DISTANCE = 80 ** 2
+
+
+def color_distance(first, second):
+    return sum((int(first[i:i + 2], 16) - int(second[i:i + 2], 16)) ** 2 for i in (1, 3, 5))
 
 
 @dataclass
@@ -39,6 +44,19 @@ class Table:
     def host_id(self):
         return next(iter(self.members), None)
 
+    def seat_color(self, preferred=None):
+        used = {player.color for player in self.room.players.values()}
+        available = [color for color in COLORS if color not in used]
+        if not used:
+            return preferred if preferred in available else COLORS[0]
+
+        distances = {
+            color: min(color_distance(color, existing) for existing in used) for color in available
+        }
+        if distances.get(preferred, 0) >= MIN_COLOR_DISTANCE:
+            return preferred
+        return max(available, key=distances.__getitem__)
+
     def summary(self):
         room = self.room
         return {
@@ -51,11 +69,7 @@ class Table:
         pid = guest.player_id
         player = self.room.players.get(pid)
         if player is None:
-            used = {p.color.lower() for p in self.room.players.values()}
-            color = guest.color.lower()
-            if color not in COLORS or color in used:
-                color = next(c for c in COLORS if c not in used)
-            player = Player(guest.name, pid, color)
+            player = Player(guest.name, pid, self.seat_color(guest.color.lower()))
         ok, reason = self.room.add_player(player)
         if not ok:
             raise HTTPException(409, reason)
@@ -72,10 +86,8 @@ class Table:
             return "请让房主邀请 AI。"
         if self.room.state != RoomState.WAITING:
             return "请在开局前为 AI 留一个空位。"
-        players = self.room.players.values()
-        used = {p.color.lower() for p in players}
-        number = 1 + sum(p.is_bot for p in players)
-        color = next(c for c in COLORS if c not in used)
+        number = 1 + sum(p.is_bot for p in self.room.players.values())
+        color = self.seat_color()
         self.room.add_player(Player(f"AI {number}", uuid.uuid4().hex, color, is_bot=True))
         return None
 
